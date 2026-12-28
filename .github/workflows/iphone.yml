@@ -13,17 +13,22 @@ on:
         description: "Also open the app in the iPhone simulator and take pictures"
         type: boolean
         default: false
+      mac:
+        description: "Which GitHub Mac to use; try another when none is free"
+        type: choice
+        options: [macos-latest, macos-26, macos-15, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: write
 
 concurrency:
-  group: iphone
+  group: iphone-${{ inputs.mac }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
