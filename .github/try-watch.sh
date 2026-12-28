@@ -48,7 +48,7 @@ if m:
   echo "::error::\"$1\" isn't on the screen"; return 1
 }
 adb shell am start -W -n $APP/.MainActivity
-shot 01-welcome 12
+sleep 8
 tap_text "Get Started"
 shot 02-home 6
 tap_text "Health sync"
@@ -69,7 +69,7 @@ adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
 adb shell am start -n $APP/.ui.RestTimerActivity; shot 09-timer
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in home music call talking camera timer connecting paired; do
+for s in welcome home music call talking camera timer connecting paired; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done

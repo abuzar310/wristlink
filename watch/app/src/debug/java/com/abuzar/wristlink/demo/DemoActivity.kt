@@ -18,6 +18,7 @@ import com.abuzar.wristlink.ui.OngoingCallScreen
 import com.abuzar.wristlink.ui.RunningTimer
 import com.abuzar.wristlink.ui.screens.HomeContent
 import com.abuzar.wristlink.ui.screens.NowPlayingContent
+import com.abuzar.wristlink.ui.screens.OnboardingScreen
 import com.abuzar.wristlink.ui.screens.PairingContent
 import com.abuzar.wristlink.ui.theme.WristLinkTheme
 
@@ -32,6 +33,7 @@ class DemoActivity : ComponentActivity() {
         setContent {
             WristLinkTheme {
                 when (screen) {
+                    "welcome" -> OnboardingScreen {}
                     "music" -> Scaffold(timeText = { TimeText() }) {
                         NowPlayingContent(
                             AmsMediaManager.MediaState(
