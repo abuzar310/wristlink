@@ -30,11 +30,7 @@ jobs:
         timeout-minutes: 22
         run: .github/try-iphone.sh
       - name: Put the pictures on the "pictures" release
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view pictures >/dev/null 2>&1 || gh release create pictures --prerelease --latest=false \
-            --title "Pictures from the test runs" --notes "From a virtual watch and iPhone, with made-up readings."
-          cd shots && for f in *; do mv "$f" "iphone-$f"; done
-          gh release upload pictures ./* --clobber --repo "$GITHUB_REPOSITORY"
+        run: .github/pictures.sh iphone

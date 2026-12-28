@@ -52,43 +52,125 @@ private struct Step: View {
     }
 }
 
+/// The watch: how the link is doing, what it shares, and help.
 struct WatchView: View {
     private var link = WatchLink.shared
+    private var health = AppleHealth.shared
     @State private var askForget = false
 
     var body: some View {
-        List {
-            Section {
-                LabeledContent("Watch", value: link.watchName)
-                LabeledContent("Notifications", value: link.sharesNotifications.map { $0 ? "Shared" : "Not shared" } ?? "Not connected yet")
+        NavigationStack {
+            List {
+                Section {
+                    VStack(spacing: 14) {
+                        PairArt(link: link.status.isLinked ? .linked : link.status.isBusy ? .busy : .none)
+                        VStack(spacing: 3) {
+                            Text(link.watchName).font(.title2.bold())
+                            Label(link.title, systemImage: "circle.fill")
+                                .labelStyle(StatusLabel(color: link.status.isLinked ? .green : link.status.isBusy ? .accentColor : .orange))
+                            if let detail = link.detail {
+                                Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            }
+                        }
+                        ConnectButton()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+
+                Section {
+                    LabeledContent {
+                        Text(link.sharesNotifications.map { $0 ? "On" : "Off" } ?? "–")
+                    } label: { SettingLabel("Notifications", "bell.badge.fill", .red) }
+                    NavigationLink { AppleHealthView() } label: {
+                        LabeledContent { Text(healthSummary) } label: { SettingLabel("Apple Health", "heart.fill", .pink) }
+                    }
+                    NavigationLink { HelpView() } label: { SettingLabel("Help", "questionmark", .blue) }
+                } footer: {
+                    if link.sharesNotifications == false {
+                        Text("To turn notifications on: Settings, Bluetooth, tap the i next to the watch, then Share System Notifications.")
+                    }
+                }
+                Section {
+                    Button("Forget This Watch", role: .destructive) { askForget = true }
+                } footer: {
+                    Text("Readings stay on this iPhone and the watch. WristLink has no account and sends nothing to a server.")
+                }
             }
+            .navigationTitle("Watch")
+            .confirmationDialog("Forget this watch?", isPresented: $askForget, titleVisibility: .visible) {
+                Button("Forget", role: .destructive) { link.forgetWatch() }
+            } message: {
+                Text("Readings already on this iPhone stay.")
+            }
+        }
+    }
+
+    private var healthSummary: String {
+        switch health.state {
+        case .on: "On"
+        case .off: "Off"
+        case .denied: "Not Allowed"
+        case .notInSignature: "Needs Shortcuts"
+        case .failed: "Problem"
+        }
+    }
+}
+
+private struct StatusLabel: LabelStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.font(.system(size: 8)).foregroundStyle(color)
+            configuration.title.font(.subheadline.weight(.medium))
+        }
+    }
+}
+
+/// A row label with its symbol on a colored tile, as in Settings.
+struct SettingLabel: View {
+    let title: String
+    let symbol: String
+    let color: Color
+
+    init(_ title: String, _ symbol: String, _ color: Color) {
+        self.title = title
+        self.symbol = symbol
+        self.color = color
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(color.gradient, in: .rect(cornerRadius: 7, style: .continuous))
+        }
+    }
+}
+
+struct HelpView: View {
+    private var link = WatchLink.shared
+
+    var body: some View {
+        List {
             Section("If something is missing") {
                 Tip("No notifications", "Settings, Bluetooth, tap the i next to the watch, and turn on Share System Notifications.")
                 Tip("Calls ring but there's no sound on the watch", "Settings, Bluetooth, and tap the watch so it says Connected.")
                 Tip("No heart rate or steps", "On the watch: WristLink, Health sync, Allow sensors. For heart rate choose All the time.")
-                Tip("It stopped connecting", "Forget the watch here and in Settings, Bluetooth. Then connect it again.")
-            }
-            Section {
-                Button("Forget this watch", role: .destructive) { askForget = true }
+                Tip("It stopped connecting", "Forget the watch in WristLink and in Settings, Bluetooth. Then connect it again.")
             }
             if !link.log.isEmpty {
                 Section("What happened lately") {
                     ForEach(Array(link.log.enumerated().reversed()), id: \.offset) { Text($0.element).font(.caption.monospaced()) }
-                    ShareLink("Share this list", item: link.log.joined(separator: "\n"))
+                    ShareLink("Share This List", item: link.log.joined(separator: "\n"))
                 }
             }
-            Section {
-                Text("Readings stay on this iPhone and the watch. WristLink has no account and sends nothing to a server.")
-            }
-            .font(.footnote).foregroundStyle(.secondary)
         }
-        .navigationTitle("Watch and help")
+        .navigationTitle("Help")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Forget this watch?", isPresented: $askForget, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { link.forgetWatch() }
-        } message: {
-            Text("Readings already on this iPhone stay.")
-        }
     }
 }
 

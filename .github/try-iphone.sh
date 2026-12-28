@@ -7,7 +7,7 @@ step() { echo "$(date +%T) $*"; }
 step "building"
 cd ios
 xcodebuild -project WristLink.xcodeproj -scheme WristLink -configuration Debug -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim build > sim.log 2>&1 || { grep error: sim.log | head; exit 1; }
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim build > sim.log 2>&1 || { grep error: sim.log | sort -u | head -40; exit 1; }
 DEVICE=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
 found = [dict(d, os=[int(n) for n in re.findall(r"\d+", r)]) for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds if "Pro Max" in d["name"]]
@@ -18,17 +18,23 @@ xcrun simctl bootstatus "$DEVICE" -b | tail -3
 step "installing"
 xcrun simctl install "$DEVICE" build-sim/Build/Products/Debug-iphonesimulator/WristLink.app
 APP=com.abuzar.wristlink
-step "opening"
-xcrun simctl launch "$DEVICE" $APP; sleep 15
-xcrun simctl io "$DEVICE" screenshot ../shots/01-new.png
-xcrun simctl terminate "$DEVICE" $APP
-PID=$(xcrun simctl launch "$DEVICE" $APP -demo | awk '{print $NF}')
-sleep 10
-xcrun simctl io "$DEVICE" screenshot ../shots/02-after-10s.png
-# Where the app spends its time, in case it is stuck
-sample "$PID" 3 -file ../shots/02-sample.txt >/dev/null 2>&1 || true
-for t in 30 60 120; do sleep $((t / 2)); xcrun simctl io "$DEVICE" screenshot ../shots/02-later-$t.png; done
-xcrun simctl io "$DEVICE" screenshot ../shots/02-connected.png
-xcrun simctl ui "$DEVICE" appearance dark; sleep 3
-xcrun simctl io "$DEVICE" screenshot ../shots/03-dark.png
+shot() { xcrun simctl io "$DEVICE" screenshot "../shots/$1.png" 2>/dev/null; }
+open_with() { # name, seconds, arguments
+  local name="$1" wait="$2"; shift 2
+  step "$name"
+  xcrun simctl terminate "$DEVICE" $APP 2>/dev/null || true
+  xcrun simctl launch "$DEVICE" $APP "$@" >/dev/null
+  sleep "$wait"; shot "$name"
+}
+open_with 01-welcome 25
+open_with 02-searching 8 -screen searching
+# From here on with made-up readings
+open_with 03-today-sample 15 -demo 1
+open_with 04-heart-sample 8 -demo 1 -screen heart
+open_with 05-sleep-sample 8 -demo 1 -screen sleep
+open_with 06-watch-sample 8 -demo 1 -screen watch
+xcrun simctl ui "$DEVICE" appearance dark
+open_with 07-today-dark-sample 8 -demo 1
+open_with 08-watch-dark-sample 8 -demo 1 -screen watch
+open_with 09-heart-dark-sample 8 -demo 1 -screen heart
 xcrun simctl spawn "$DEVICE" launchctl list | grep $APP

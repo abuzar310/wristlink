@@ -1,128 +1,156 @@
-import Charts
 import SwiftUI
 
+/// The welcome screen until a watch is connected, then the two tabs.
 struct HomeView: View {
-    private var link = WatchLink.shared
-    private var health = AppleHealth.shared
+    enum Tab { case today, watch }
 
-    var body: some View {
-        NavigationStack {
-            List {
-                Section { ConnectionCard() }
-                if link.isSetUp {
-                    TodaySection(version: link.dataVersion)
-                    Section {
-                        NavigationLink { AppleHealthView() } label: {
-                            LabeledContent { Text(healthSummary) } label: { Label("Apple Health", systemImage: "heart.fill") }
-                        }
-                        NavigationLink { WatchView() } label: {
-                            Label("Watch and help", systemImage: "applewatch")
-                        }
-                    }
-                } else {
-                    SetupSection()
-                }
-                if let expires = Signature.expires, expires.timeIntervalSinceNow < 3 * 24 * 3600 {
-                    Section {
-                        Label("This app stops opening \(expires.formatted(.relative(presentation: .named))). Refresh or install it again before then.",
-                              systemImage: "clock.badge.exclamationmark")
-                            .font(.footnote)
-                    } footer: {
-                        Text("Notifications, calls and music on the watch keep working without it.")
-                    }
-                }
-            }
-            .navigationTitle("WristLink")
-        }
+    private var link = WatchLink.shared
+    @State private var tab: Tab
+
+    init() {
+        #if DEBUG
+        _tab = State(initialValue: Demo.screen == "watch" ? .watch : .today)
+        #else
+        _tab = State(initialValue: .today)
+        #endif
     }
 
-    private var healthSummary: String {
-        switch health.state {
-        case .on: "On"
-        case .off: "Off"
-        case .denied: "Not allowed"
-        case .notInSignature: "Needs Shortcuts"
-        case .failed: "Problem"
+    var body: some View {
+        if link.isSetUp {
+            TabView(selection: $tab) {
+                TodayView { tab = .watch }
+                    .tabItem { Label("Today", systemImage: "heart.text.square.fill") }.tag(Tab.today)
+                WatchView()
+                    .tabItem { Label { Text("Watch") } icon: { Image(uiImage: WatchGlyph.image) } }.tag(Tab.watch)
+            }
+        } else {
+            WelcomeView()
         }
     }
 }
 
-/// What the watch is doing, and the one button that matters right now.
-struct ConnectionCard: View {
+/// Explains what the app does and connects the watch.
+struct WelcomeView: View {
     private var link = WatchLink.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 30))
-                    .foregroundStyle(tint)
-                    .frame(width: 40)
-                    .symbolEffect(.pulse, isActive: busy)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+        ScrollView {
+            VStack(spacing: 28) {
+                PairArt(link: link.status.isBusy ? .busy : .none, scale: 1.15).padding(.top, 52)
+                VStack(spacing: 8) {
+                    Text(link.status == .notSetUp ? "Connect Your\nGalaxy Watch" : link.title)
+                        .font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    if let detail = link.detail {
+                        Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                }
+                if link.status == .notSetUp {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Feature("bell.badge.fill", .red, "Notifications and Calls", "See them on your wrist, and answer calls there.")
+                        Feature("music.note", .pink, "Music and Camera", "Play, skip and take photos from the watch.")
+                        Feature("heart.fill", .green, "Health", "Heart rate, steps and sleep from the watch, on this iPhone.")
+                    }
+                    .padding(.horizontal, 8)
                 }
             }
-            .accessibilityElement(children: .combine)
-            action
+            .padding(.horizontal, 28)
+            .frame(maxWidth: .infinity)
+            .animation(.snappy, value: link.status)
         }
-        .padding(.vertical, 6)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) { ConnectButton().padding(.horizontal, 28).padding(.bottom, 12) }
+    }
+}
+
+private struct Feature: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let text: String
+
+    init(_ symbol: String, _ color: Color, _ title: String, _ text: String) {
+        self.symbol = symbol
+        self.color = color
+        self.title = title
+        self.text = text
     }
 
-    @ViewBuilder private var action: some View {
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: symbol).font(.title).foregroundStyle(color.gradient).frame(width: 42)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The one button that matters right now, if there is one.
+struct ConnectButton: View {
+    private var link = WatchLink.shared
+
+    var body: some View {
         switch link.status {
         case .notSetUp, .notFound, .problem:
-            Button { link.connectWatch() } label: { Text(link.status == .notSetUp ? "Connect watch" : "Try again").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+            Button { link.connectWatch() } label: { wide(link.status == .notSetUp ? "Connect watch" : "Try Again") }
+                .modifier(Prominent())
         case .searching:
-            Button("Stop looking") { link.stopSearching() }.buttonStyle(.bordered)
+            Button { link.stopSearching() } label: { wide("Cancel") }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
         case .bluetoothNotAllowed:
             if let settings = URL(string: UIApplication.openSettingsURLString) {
-                Link(destination: settings) { Text("Open Settings").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                Link(destination: settings) { wide("Open Settings") }.modifier(Prominent())
             }
         default:
             EmptyView()
         }
     }
 
-    private var busy: Bool { [.searching, .pairing, .syncing].contains(link.status) }
+    private func wide(_ text: String) -> some View {
+        Text(text).fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 3)
+    }
+}
 
-    private var symbol: String {
-        switch link.status {
-        case .connected, .syncing: "applewatch.radiowaves.left.and.right"
-        case .problem, .notFound: "exclamationmark.triangle.fill"
-        case .bluetoothOff, .bluetoothNotAllowed: "antenna.radiowaves.left.and.right.slash"
-        default: "applewatch"
+/// The main button: Liquid Glass where iOS has it.
+struct Prominent: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        }
+        #else
+        content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        #endif
+    }
+}
+
+extension WatchLink.Status {
+    var isBusy: Bool { [.searching, .pairing, .syncing].contains(self) }
+    var isLinked: Bool { [.connected, .syncing].contains(self) }
+}
+
+extension WatchLink {
+    var title: String {
+        switch status {
+        case .notSetUp: "No Watch Connected"
+        case .bluetoothOff: "Bluetooth Is Off"
+        case .bluetoothNotAllowed: "Bluetooth Isn't Allowed"
+        case .searching: "Looking for Your Watch"
+        case .notFound: "No Watch Found"
+        case .pairing: "Connecting"
+        case .connected: "Connected"
+        case .syncing: "Getting Readings"
+        case .waiting: "Out of Range"
+        case .problem: "That Didn't Work"
         }
     }
 
-    private var tint: Color {
-        switch link.status {
-        case .connected, .syncing: .green
-        case .problem, .notFound, .bluetoothOff, .bluetoothNotAllowed: .orange
-        default: .accentColor
-        }
-    }
-
-    private var title: String {
-        switch link.status {
-        case .notSetUp: "No watch connected yet"
-        case .bluetoothOff: "Bluetooth is off"
-        case .bluetoothNotAllowed: "WristLink can't use Bluetooth"
-        case .searching: "Looking for your watch…"
-        case .notFound: "No watch found"
-        case .pairing: "Connecting…"
-        case .connected: "\(link.watchName) is connected"
-        case .syncing: "Getting readings…"
-        case .waiting: "Waiting for \(link.watchName)"
-        case .problem: "That didn't work"
-        }
-    }
-
-    private var detail: String? {
-        switch link.status {
+    var detail: String? {
+        switch status {
         case .notSetUp: "First open WristLink on the watch, tap Connect, then Start Pairing."
         case .bluetoothOff: "Turn it on in Control Center."
         case .bluetoothNotAllowed: "Allow Bluetooth for WristLink in Settings."
@@ -131,101 +159,7 @@ struct ConnectionCard: View {
         case .pairing: "Tap Pair, then Allow, if this iPhone asks."
         case .waiting: "It connects by itself when the watch is near."
         case .problem(let text): text
-        case .connected, .syncing:
-            link.sharesNotifications == false
-                ? "Notifications are off for the watch. In Settings, Bluetooth, tap the i next to it and turn on Share System Notifications."
-                : link.lastSync.map { "Last sync \($0.formatted(.relative(presentation: .named)))" }
+        case .connected, .syncing: lastSync.map { "Last sync \($0.formatted(.relative(presentation: .named)))" }
         }
-    }
-}
-
-struct SetupSection: View {
-    var body: some View {
-        Section("What you get") {
-            Label("This iPhone's notifications and calls on the watch", systemImage: "bell.badge")
-            Label("Music controls and a camera remote", systemImage: "playpause")
-            Label("Heart rate, steps and sleep from the watch", systemImage: "heart")
-        }
-    }
-}
-
-struct TodaySection: View {
-    let version: Int
-
-    var body: some View {
-        // Read again when readings arrive (version) and when the section is redrawn on a new day
-        let today = DateInterval(start: Calendar.current.startOfDay(for: .now), end: .now.addingTimeInterval(60))
-        let store = ReadingStore.shared
-        let heart = store.readings(.heartRate, in: today)
-        let steps = store.total(.steps, in: today)
-        let metres = store.total(.distance, in: today)
-        let night = DateInterval(start: today.start.addingTimeInterval(-6 * 3600), end: today.end)
-        let sleep = store.readings(.sleep, in: night).reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
-
-        Section {
-            if heart.isEmpty && steps == 0 && metres == 0 && sleep == 0 {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No readings yet today")
-                    Text("On the watch, open WristLink, tap Health sync, and allow the sensors. The first readings can take a while.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 16) {
-                    GridRow {
-                        Figure(name: "Steps", value: steps.formatted(.number.precision(.fractionLength(0))), unit: nil)
-                        Figure(name: "Distance", value: (metres / 1000).formatted(.number.precision(.fractionLength(1))), unit: "km")
-                    }
-                    GridRow {
-                        Figure(name: "Heart rate", value: heart.last.map { $0.value.formatted(.number.precision(.fractionLength(0))) } ?? "–",
-                               unit: "bpm", note: heart.last.map { $0.start.formatted(date: .omitted, time: .shortened) })
-                        Figure(name: "Sleep", value: sleep > 0 ? Duration.seconds(sleep).formatted(.units(allowed: [.hours, .minutes], width: .narrow)) : "–", unit: nil)
-                    }
-                }
-                .padding(.vertical, 6)
-                if heart.count > 1 { HeartChart(readings: heart, day: today) }
-            }
-        } header: {
-            Text("Today")
-        }
-        .id(version)
-    }
-}
-
-private struct Figure: View {
-    let name: String
-    let value: String
-    let unit: String?
-    var note: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.subheadline).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.title.weight(.semibold)).monospacedDigit()
-                if let unit { Text(unit).font(.subheadline).foregroundStyle(.secondary) }
-            }
-            if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct HeartChart: View {
-    let readings: [Reading]
-    let day: DateInterval
-
-    var body: some View {
-        Chart(readings, id: \.startMs) { r in
-            PointMark(x: .value("Time", r.start), y: .value("Heart rate", r.value))
-                .symbolSize(10)
-                .foregroundStyle(.red)
-        }
-        .chartXScale(domain: day.start...day.end)
-        .chartYScale(domain: .automatic(includesZero: false))
-        .chartYAxisLabel("bpm")
-        .frame(height: 150)
-        .padding(.vertical, 6)
-        .accessibilityLabel("Heart rate today")
     }
 }

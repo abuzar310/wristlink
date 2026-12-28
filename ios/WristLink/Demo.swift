@@ -1,20 +1,33 @@
 #if DEBUG
 import Foundation
 
-/// Made-up readings for screenshots in the simulator: launch with -demo. Not in the released app.
+/// Made-up readings for screenshots in the simulator: launch with -demo 1, and -screen for another
+/// screen than the first. Not in the released app.
 enum Demo {
+    static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
+
     static func applyIfAsked() {
-        guard ProcessInfo.processInfo.arguments.contains("-demo") else { return }
+        if screen == "searching" { return WatchLink.shared.pretend(.searching) }
+        guard UserDefaults.standard.bool(forKey: "demo") else { return }
         UserDefaults.standard.set(UUID().uuidString, forKey: "watchID")
+        let minute: Int64 = 60_000
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         let midnight = Int64(Calendar.current.startOfDay(for: .now).timeIntervalSince1970 * 1000)
-        let minutes = max(30, Int64(Date.now.timeIntervalSince1970 * 1000) - midnight) / 60_000
-        var readings = [Reading(kind: .sleep, startMs: midnight - 40 * 60_000, endMs: midnight + 380 * 60_000, value: 1)]
-        for m in stride(from: Int64(0), to: minutes, by: 10) {
-            let at = midnight + m * 60_000
-            readings.append(Reading(kind: .heartRate, startMs: at, endMs: at, value: 62 + 14 * sin(Double(m) / 70) + Double(m % 7)))
-            if m > 400 {
-                readings.append(Reading(kind: .steps, startMs: at, endMs: at + 300_000, value: Double(20 + m % 130)))
-                readings.append(Reading(kind: .distance, startMs: at, endMs: at + 300_000, value: Double(15 + m % 95)))
+        var readings: [Reading] = []
+        for day in Int64(0)..<30 {
+            let start = midnight - day * 24 * 60 * minute
+            readings.append(Reading(kind: .sleep, startMs: start - (20 + day * 7 % 45) * minute, endMs: start + (385 + day * 23 % 70) * minute, value: 1))
+            for m in stride(from: Int64(0), to: 24 * 60, by: 10) where start + m * minute < now {
+                let at = start + m * minute
+                let awake = m > 420 && m < 1380
+                let busy = awake && [8, 13, 18].contains(m / 60)
+                readings.append(Reading(kind: .heartRate, startMs: at, endMs: at,
+                                        value: (awake ? 72 : 54) + (busy ? 26 : 0) + 6 * sin(Double(m) / 47) + Double((m / 10 + day * 3) % 7)))
+                if awake {
+                    readings.append(Reading(kind: .steps, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 280 : 18) + (m + day * 37) % 60)))
+                    readings.append(Reading(kind: .distance, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 205 : 12) + (m + day * 37) % 42)))
+                    if busy && m % 60 == 0 { readings.append(Reading(kind: .floors, startMs: at, endMs: at + 5 * minute, value: Double(1 + (day + m / 60) % 3))) }
+                }
             }
         }
         try? ReadingStore.shared.add(readings)

@@ -2,6 +2,7 @@ package com.abuzar.wristlink.ui.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +33,7 @@ object Sys {
     val Secondary = Color(0xFFA1A1A6)
 }
 
+@OptIn(ExperimentalTextApi::class) // Font weights inside one font file
 private fun inter(weight: FontWeight) = Font(
     R.font.inter,
     weight = weight,
