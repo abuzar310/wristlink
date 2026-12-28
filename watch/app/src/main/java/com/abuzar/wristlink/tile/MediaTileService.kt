@@ -10,7 +10,7 @@ import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.material.Button
-import androidx.wear.protolayout.material.ButtonDefaults
+import androidx.wear.protolayout.material.ButtonColors
 import androidx.wear.protolayout.material.Text
 import androidx.wear.protolayout.material.Typography
 import androidx.wear.protolayout.material.layouts.PrimaryLayout
@@ -62,9 +62,10 @@ class MediaTileService : TileService() {
         private const val PLAY_BUTTON_DP = 44f
         private const val VOLUME_BUTTON_DP = 28f
 
-        private const val COLOR_PRIMARY = 0xFF4FC3F7.toInt()
+        private const val COLOR_PRIMARY = 0xFFFF375F.toInt()
         private const val COLOR_TEXT = 0xFFFFFFFF.toInt()
-        private const val COLOR_DETAIL = 0xFFB0B0B0.toInt()
+        private const val COLOR_DETAIL = 0xFFA1A1A6.toInt()
+        private val GREY_BUTTON = ButtonColors(argb(0xFF222224.toInt()), argb(COLOR_TEXT))
 
         /** Ask the system to re-render the tile, e.g. when the track or play state changes. */
         fun requestUpdate(context: Context) {
@@ -252,7 +253,7 @@ class MediaTileService : TileService() {
             .setIconContent(icon, dp(size / 2))
             .setSize(dp(size))
             .setContentDescription(description)
-            .setButtonColors(if (primary) ButtonDefaults.PRIMARY_COLORS else ButtonDefaults.SECONDARY_COLORS)
+            .setButtonColors(if (primary) ButtonColors(argb(COLOR_TEXT), argb(0xFF000000.toInt())) else GREY_BUTTON)
             .build()
     }
 
@@ -261,7 +262,7 @@ class MediaTileService : TileService() {
             .setIconContent(icon, dp(14f))
             .setSize(dp(VOLUME_BUTTON_DP))
             .setContentDescription(description)
-            .setButtonColors(ButtonDefaults.SECONDARY_COLORS)
+            .setButtonColors(GREY_BUTTON)
             .build()
 
     private fun horizontalSpace(widthDp: Float): LayoutElementBuilders.Spacer =

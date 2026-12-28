@@ -11,7 +11,7 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
-import androidx.wear.protolayout.material.ChipDefaults
+import androidx.wear.protolayout.material.ChipColors
 import androidx.wear.protolayout.material.CompactChip
 import androidx.wear.protolayout.material.Text
 import androidx.wear.protolayout.material.Typography
@@ -41,11 +41,11 @@ class ConnectionTileService : TileService() {
         /** At or below this, the battery level turns red. */
         private const val LOW_BATTERY_PERCENT = 20
 
-        private const val COLOR_PRIMARY = 0xFF4FC3F7.toInt()
-        private const val COLOR_CONNECTED = 0xFF4FC3F7.toInt()
-        private const val COLOR_WAITING = 0xFFFFD54F.toInt()
-        private const val COLOR_DISCONNECTED = 0xFFEF5350.toInt()
-        private const val COLOR_DETAIL = 0xFFB0B0B0.toInt()
+        private const val COLOR_PRIMARY = 0xFF0A84FF.toInt()
+        private const val COLOR_CONNECTED = 0xFF30D158.toInt()
+        private const val COLOR_WAITING = 0xFFFF9F0A.toInt()
+        private const val COLOR_DISCONNECTED = 0xFFFF453A.toInt()
+        private const val COLOR_DETAIL = 0xFFA1A1A6.toInt()
 
         /** Ask the system to re-render the tile, e.g. when the connection state changes. */
         fun requestUpdate(context: Context) {
@@ -95,7 +95,7 @@ class ConnectionTileService : TileService() {
                     launchClickable(status.chipTarget),
                     deviceParameters
                 )
-                    .setChipColors(ChipDefaults.COMPACT_PRIMARY_COLORS)
+                    .setChipColors(ChipColors(argb(COLOR_PRIMARY), argb(0xFFFFFFFF.toInt())))
                     .build()
             )
             .build()

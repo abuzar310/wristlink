@@ -1,36 +1,25 @@
 package com.abuzar.wristlink.ui.screens
 
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Icon
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
-import androidx.wear.compose.material.ToggleChip
-import androidx.wear.compose.material.ToggleChipDefaults
 import com.abuzar.wristlink.BuildConfig
 import com.abuzar.wristlink.ancs.AncsConstants
+import com.abuzar.wristlink.call.WatchCalls
 import com.abuzar.wristlink.notification.NotificationIcons
 import com.abuzar.wristlink.settings.SettingsManager
-import com.abuzar.wristlink.ui.components.WristLinkScaffold
-import com.abuzar.wristlink.call.WatchCalls
+import com.abuzar.wristlink.ui.components.Footnote
+import com.abuzar.wristlink.ui.components.ScreenTitle
+import com.abuzar.wristlink.ui.components.SectionLabel
+import com.abuzar.wristlink.ui.components.SwitchRow
+import com.abuzar.wristlink.ui.components.WatchList
+import com.abuzar.wristlink.ui.theme.Sys
 
 @Composable
 fun SettingsScreen(settings: SettingsManager) {
@@ -42,241 +31,90 @@ fun SettingsScreen(settings: SettingsManager) {
     val callsOnWatch by settings.callsOnWatch.collectAsState()
     val phoneBatteryAlert by settings.phoneBatteryAlert.collectAsState()
 
-    val categoryFilters = settings.getAllCategoryFilters()
-    val listState = rememberScalingLazyListState()
-
+    val kinds = remember { mutableStateMapOf<Byte, Boolean>().apply { putAll(settings.getAllCategoryFilters()) } }
     val context = LocalContext.current
     // Turning "Answer calls on watch" on needs the phone permissions first
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results -> settings.setCallsOnWatch(results.values.all { it }) }
-    WristLinkScaffold(listState = listState) {
-        ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(top = 28.dp, start = 10.dp, end = 10.dp, bottom = 48.dp),
-            autoCentering = AutoCenteringParams()
-        ) {
-            item {
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.title3,
-                    color = MaterialTheme.colors.primary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
+    WatchList {
+        item { ScreenTitle("Settings") }
 
-            // General settings header
-            item { SectionHeader("GENERAL") }
+        item {
+            SwitchRow("Vibration", vibration, { settings.setVibrationEnabled(it) }, "Calls always vibrate")
+        }
+        item {
+            SwitchRow("Respect Do Not Disturb", respectDnd, { settings.setRespectDnd(it) }, "Stay silent while it's on, on the watch")
+        }
+        item {
+            SwitchRow("iPhone battery alert", phoneBatteryAlert, { settings.setPhoneBatteryAlert(it) }, "Below 20%")
+        }
 
-            item {
-                SettingsToggle(
-                    label = "Vibration",
-                    secondaryLabel = "Vibrate for notifications (calls always vibrate)",
-                    checked = vibration,
-                    onCheckedChange = { settings.setVibrationEnabled(it) }
-                )
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Respect DND",
-                    secondaryLabel = "Silence while the watch is on Do Not Disturb",
-                    checked = respectDnd,
-                    onCheckedChange = { settings.setRespectDnd(it) }
-                )
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Phone battery alert",
-                    secondaryLabel = "Buzz when the phone drops below 20%",
-                    checked = phoneBatteryAlert,
-                    onCheckedChange = { settings.setPhoneBatteryAlert(it) }
-                )
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Show pre-existing",
-                    secondaryLabel = "Show notifications from before connecting",
-                    checked = showPreExisting,
-                    onCheckedChange = { settings.setShowPreExisting(it) }
-                )
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Show silent",
-                    secondaryLabel = "Show silenced notifications",
-                    checked = showSilent,
-                    onCheckedChange = { settings.setShowSilent(it) }
-                )
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Answer calls on watch",
-                    secondaryLabel = "Talk on the watch when it's your phone's Bluetooth audio",
-                    checked = callsOnWatch && WatchCalls.hasPermissions(context),
-                    onCheckedChange = { enable ->
-                        if (enable && !WatchCalls.hasPermissions(context)) {
-                            callPermissionLauncher.launch(WatchCalls.PERMISSIONS)
-                        } else {
-                            settings.setCallsOnWatch(enable)
-                        }
+        item { SectionLabel("Calls") }
+        item {
+            SwitchRow(
+                title = "Answer on watch",
+                checked = callsOnWatch && WatchCalls.hasPermissions(context),
+                onCheckedChange = { enable ->
+                    if (enable && !WatchCalls.hasPermissions(context)) {
+                        callPermissionLauncher.launch(WatchCalls.PERMISSIONS)
+                    } else {
+                        settings.setCallsOnWatch(enable)
                     }
-                )
-            }
-
-            if (callsOnWatch) {
-                item {
-                    HintText(
-                        "Connect the watch for call audio once: on your phone, " +
-                            "Settings → Bluetooth → tap this watch"
-                    )
                 }
-            }
-
-            item {
-                SettingsToggle(
-                    label = "Phone info on tile",
-                    secondaryLabel = "Phone name and battery on the Phone connection tile",
-                    checked = showPhoneInfo,
-                    onCheckedChange = { settings.setShowPhoneInfo(it) }
-                )
-            }
-
-            item { SectionHeader("ABOUT") }
-            item {
-                HintText(
-                    "WristLink ${BuildConfig.VERSION_NAME}\nBased on WatchBridge and other " +
-                        "open-source projects (MIT licence)"
-                )
-            }
-
-            // Category filters header
-            item { SectionHeader("CATEGORIES") }
-
-            val categories = listOf(
-                AncsConstants.CATEGORY_INCOMING_CALL to "Incoming Calls",
-                AncsConstants.CATEGORY_MISSED_CALL to "Missed Calls",
-                AncsConstants.CATEGORY_VOICEMAIL to "Voicemail",
-                AncsConstants.CATEGORY_SOCIAL to "Social",
-                AncsConstants.CATEGORY_SCHEDULE to "Schedule",
-                AncsConstants.CATEGORY_EMAIL to "Email",
-                AncsConstants.CATEGORY_NEWS to "News",
-                AncsConstants.CATEGORY_HEALTH_AND_FITNESS to "Health & Fitness",
-                AncsConstants.CATEGORY_BUSINESS_AND_FINANCE to "Business & Finance",
-                AncsConstants.CATEGORY_LOCATION to "Location",
-                AncsConstants.CATEGORY_ENTERTAINMENT to "Entertainment",
-                AncsConstants.CATEGORY_OTHER to "Other"
             )
+        }
+        if (callsOnWatch) {
+            item { Footnote("To talk on the watch, tap it once in Settings, Bluetooth, on your iPhone.") }
+        }
 
-            for ((catId, catName) in categories) {
-                item {
-                    CategoryToggle(
-                        label = catName,
-                        categoryId = catId,
-                        checked = categoryFilters[catId] ?: true,
-                        onCheckedChange = { settings.setCategoryEnabled(catId, it) }
-                    )
-                }
+        item { SectionLabel("Notifications") }
+        item {
+            SwitchRow("Show earlier ones", showPreExisting, { settings.setShowPreExisting(it) }, "From before the watch connected")
+        }
+        item { SwitchRow("Show silent ones", showSilent, { settings.setShowSilent(it) }) }
+
+        item { SectionLabel("Show these kinds") }
+        for (kind in KINDS) {
+            item {
+                SwitchRow(
+                    title = kind.name,
+                    checked = kinds[kind.id] ?: true,
+                    onCheckedChange = {
+                        kinds[kind.id] = it
+                        settings.setCategoryEnabled(kind.id, it)
+                    },
+                    icon = NotificationIcons.iconForCategory(kind.id),
+                    tint = kind.color
+                )
             }
+        }
+
+        item { SectionLabel("Tile") }
+        item { SwitchRow("iPhone name and battery", showPhoneInfo, { settings.setShowPhoneInfo(it) }) }
+
+        item { SectionLabel("About") }
+        item {
+            Footnote(
+                "WristLink ${BuildConfig.VERSION_NAME}. Based on WatchBridge and other open-source projects (MIT licence)."
+            )
         }
     }
 }
 
-@Composable
-private fun HintText(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption3,
-        color = MaterialTheme.colors.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-    )
-}
+private class Kind(val id: Byte, val name: String, val color: Color)
 
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.caption1.copy(letterSpacing = 1.5.sp),
-        color = MaterialTheme.colors.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-    )
-}
-
-@Composable
-private fun SettingsToggle(
-    label: String,
-    secondaryLabel: String? = null,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    ToggleChip(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.body2,
-                maxLines = 1
-            )
-        },
-        secondaryLabel = if (secondaryLabel != null) {
-            {
-                Text(
-                    text = secondaryLabel,
-                    style = MaterialTheme.typography.caption3,
-                    color = MaterialTheme.colors.onSurfaceVariant,
-                    maxLines = 2
-                )
-            }
-        } else null,
-        toggleControl = {
-            Icon(
-                imageVector = ToggleChipDefaults.switchIcon(checked = checked),
-                contentDescription = if (checked) "On" else "Off"
-            )
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun CategoryToggle(
-    label: String,
-    categoryId: Byte,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    ToggleChip(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.body2,
-                maxLines = 1
-            )
-        },
-        appIcon = {
-            Icon(
-                painter = painterResource(NotificationIcons.iconForCategory(categoryId)),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-        },
-        toggleControl = {
-            Icon(
-                imageVector = ToggleChipDefaults.switchIcon(checked = checked),
-                contentDescription = if (checked) "On" else "Off"
-            )
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
-}
+private val KINDS = listOf(
+    Kind(AncsConstants.CATEGORY_INCOMING_CALL, "Incoming calls", Sys.Green),
+    Kind(AncsConstants.CATEGORY_MISSED_CALL, "Missed calls", Sys.Red),
+    Kind(AncsConstants.CATEGORY_VOICEMAIL, "Voicemail", Sys.Gray),
+    Kind(AncsConstants.CATEGORY_SOCIAL, "Social", Sys.Green),
+    Kind(AncsConstants.CATEGORY_SCHEDULE, "Schedule", Sys.Red),
+    Kind(AncsConstants.CATEGORY_EMAIL, "Email", Sys.Blue),
+    Kind(AncsConstants.CATEGORY_NEWS, "News", Sys.Pink),
+    Kind(AncsConstants.CATEGORY_HEALTH_AND_FITNESS, "Health and fitness", Sys.Pink),
+    Kind(AncsConstants.CATEGORY_BUSINESS_AND_FINANCE, "Business and finance", Sys.Indigo),
+    Kind(AncsConstants.CATEGORY_LOCATION, "Location", Sys.Teal),
+    Kind(AncsConstants.CATEGORY_ENTERTAINMENT, "Entertainment", Sys.Purple),
+    Kind(AncsConstants.CATEGORY_OTHER, "Other", Sys.Gray)
+)

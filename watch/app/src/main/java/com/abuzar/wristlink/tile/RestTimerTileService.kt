@@ -32,9 +32,9 @@ class RestTimerTileService : TileService() {
     companion object {
         private const val RESOURCES_VERSION = "1"
 
-        private const val COLOR_PRIMARY = 0xFF4FC3F7.toInt()
+        private const val COLOR_PRIMARY = 0xFFFF9F0A.toInt()
         private const val COLOR_TEXT = 0xFFFFFFFF.toInt()
-        private const val COLOR_DETAIL = 0xFFB0B0B0.toInt()
+        private const val COLOR_DETAIL = 0xFFA1A1A6.toInt()
 
         fun requestUpdate(context: Context) {
             getUpdater(context).requestUpdate(RestTimerTileService::class.java)
@@ -86,7 +86,7 @@ class RestTimerTileService : TileService() {
             Chip.Builder(this, openTimer(seconds), deviceParameters)
                 .setPrimaryLabelContent("%d:%02d".format(seconds / 60, seconds % 60))
                 .setWidth(dp(62f))
-                .setChipColors(ChipColors(argb(0xFF202124.toInt()), argb(COLOR_TEXT)))
+                .setChipColors(ChipColors(argb(0xFF222224.toInt()), argb(COLOR_TEXT)))
                 .build()
 
         fun row(a: Int, b: Int) = LayoutElementBuilders.Row.Builder()

@@ -6,12 +6,17 @@ on:
     branches: [main]
     paths: ["watch/**", ".github/workflows/watch.yml"]
   workflow_dispatch:
+    inputs:
+      try_it:
+        description: "Also open it on a virtual watch and take pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: watch
+  group: watch-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -55,7 +60,7 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
-        run: ./gradlew testDebugUnitTest assembleRelease
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug
 
       - name: Check the APK
         run: |
@@ -64,13 +69,35 @@ jobs:
           "$TOOLS/apksigner" verify --print-certs WristLink-watch.apk
           "$TOOLS/aapt2" dump badging WristLink-watch.apk | grep -E "^package|sdkVersion|targetSdk|uses-permission"
           ls -la WristLink-watch.apk
+          cp watch/app/build/outputs/apk/debug/app-debug.apk demo.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: WristLink-watch
-          path: WristLink-watch.apk
+          path: |
+            WristLink-watch.apk
+            demo.apk
 
       - name: Put it on the release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/publish.sh WristLink-watch.apk
+
+  try:
+    needs: build
+    if: inputs.try_it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WristLink-watch
+      - name: Open it on a virtual watch
+        run: .github/try-watch.sh WristLink-watch.apk demo.apk
+      - name: Put the pictures on the "pictures" release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/pictures.sh watch

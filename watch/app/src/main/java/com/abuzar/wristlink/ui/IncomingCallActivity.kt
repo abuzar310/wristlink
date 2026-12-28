@@ -7,30 +7,29 @@ import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material.Button
-import androidx.wear.compose.material.ButtonDefaults
-import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.abuzar.wristlink.R
 import com.abuzar.wristlink.ancs.AncsConstants
 import com.abuzar.wristlink.call.WatchCalls
+import com.abuzar.wristlink.ui.components.Ripple
+import com.abuzar.wristlink.ui.components.RoundIconButton
+import com.abuzar.wristlink.ui.theme.Sys
 import com.abuzar.wristlink.ui.theme.WristLinkTheme
 
 class IncomingCallActivity : ComponentActivity() {
@@ -99,84 +98,41 @@ class IncomingCallActivity : ComponentActivity() {
 }
 
 @Composable
-private fun IncomingCallScreen(
-    callerName: String,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit
-) {
-    val transition = rememberInfiniteTransition(label = "ring")
-    val ringAlpha by transition.animateFloat(
-        initialValue = 0.0f,
-        targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ringAlpha"
-    )
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Incoming Call",
-                style = MaterialTheme.typography.caption1,
-                color = MaterialTheme.colors.onSurfaceVariant
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .border(
-                        width = 2.dp,
-                        color = MaterialTheme.colors.primary.copy(alpha = ringAlpha),
-                        shape = CircleShape
-                    )
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = callerName,
-                    style = MaterialTheme.typography.title2,
-                    textAlign = TextAlign.Center
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                // Decline button (red)
-                Button(
-                    onClick = onDecline,
-                    colors = ButtonDefaults.buttonColors(
-                        backgroundColor = Color(0xFFD32F2F)
-                    ),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_call_decline),
-                        contentDescription = "Decline",
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                // Accept button (green)
-                Button(
-                    onClick = onAccept,
-                    colors = ButtonDefaults.buttonColors(
-                        backgroundColor = Color(0xFF388E3C)
-                    ),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_call_accept),
-                        contentDescription = "Accept",
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+fun IncomingCallScreen(callerName: String, onAccept: () -> Unit, onDecline: () -> Unit) {
+    CallLayout(callerName, detail = { Text("iPhone", style = MaterialTheme.typography.body2, color = Sys.Secondary) }) {
+        CallButton(R.drawable.ic_call_decline, "Decline", Sys.Red, onDecline)
+        Ripple(Sys.Green, Modifier.size(84.dp)) {
+            CallButton(R.drawable.ic_call_accept, "Accept", Sys.Green, onAccept)
         }
     }
 }
+
+/** Who is calling on top, the buttons below. */
+@Composable
+fun CallLayout(callerName: String, detail: @Composable () -> Unit, buttons: @Composable RowScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(top = 34.dp, bottom = 14.dp, start = 20.dp, end = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                callerName,
+                style = MaterialTheme.typography.title1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            detail()
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = buttons
+        )
+    }
+}
+
+@Composable
+fun CallButton(@DrawableRes icon: Int, label: String, color: Color, onClick: () -> Unit) =
+    RoundIconButton(icon, label, onClick, size = 62.dp, color = color)

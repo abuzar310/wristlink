@@ -3,6 +3,7 @@
 # iPhone to pair with: this shows that the app starts and its screens work, not the Bluetooth link.
 set -euo pipefail
 APK="$1"
+DEMO="$2" # the debug build, whose DemoActivity shows screens that need an iPhone
 IMAGE="system-images;android-34;android-wear;x86_64"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -36,7 +37,7 @@ tap_text() { # Scrolls until the text is on screen, then taps it
     XY=$(adb shell cat /sdcard/ui.xml | python3 -c '
 import re,sys
 want=sys.argv[1]
-m=[n for n in re.findall(r"<node[^>]*>", sys.stdin.read()) if f"text=\"{want}\"" in n]
+m=[n for n in re.findall(r"<node[^>]*>", sys.stdin.read()) if re.search(rf"(?:text|content-desc)=\"{re.escape(want)}(?:\"|, |&#10;)", n)]
 if m:
     b=list(map(int,re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", m[0]).groups()))
     y=(b[1]+b[3])//2
@@ -55,6 +56,7 @@ shot 03-health 5
 adb shell input keyevent BACK; sleep 2
 tap_text "Settings"
 shot 04-settings
+adb shell input swipe 220 330 220 100 300; adb shell input swipe 220 330 220 100 300; shot 04-settings-down
 adb shell input keyevent BACK; sleep 2
 for _ in 1 2 3 4 5; do adb shell input swipe 220 170 220 350 200; done; sleep 1
 # Pairing starts the service that holds the Bluetooth link
@@ -64,6 +66,12 @@ timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
 adb shell cat /sdcard/ui.xml | grep -c "Ready to Pair" || { echo "::error::The pairing screen didn't change"; FAILED=1; }
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
+# Sample content, from the debug build
+adb install -r "$DEMO"
+for s in home music call talking camera timer connecting paired; do
+  adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
+  shot "10-sample-$s"
+done
 adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"
