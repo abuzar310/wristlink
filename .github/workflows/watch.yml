@@ -1,0 +1,105 @@
+# Builds the watch app (Wear OS) and puts WristLink-watch.apk on the "latest" release.
+name: Watch app
+
+on:
+  push:
+    branches: [main]
+    paths: ["watch/**", ".github/workflows/watch.yml"]
+  workflow_dispatch:
+    inputs:
+      try_it:
+        description: "Also open the app on a virtual watch and take pictures"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: watch
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # Also checks that gradle-wrapper.jar is a genuine one
+      - uses: gradle/actions/setup-gradle@v4
+
+      # With the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets, every build has the same key and installs
+      # over the last one. Without them each build gets a throwaway key, and the watch wants the old
+      # app uninstalled first.
+      - name: Get the signing key
+        env:
+          SAVED_KEY: ${{ secrets.KEYSTORE_BASE64 }}
+          SAVED_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          KEY="$RUNNER_TEMP/watch.keystore"
+          if [ -n "$SAVED_KEY" ]; then
+            echo -n "$SAVED_KEY" | base64 -d > "$KEY"
+            PASSWORD="$SAVED_PASSWORD"
+          else
+            PASSWORD="$(openssl rand -hex 24)"
+            echo "::add-mask::$PASSWORD"
+            export PASSWORD
+            keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias wristlink -keyalg RSA -keysize 3072 \
+              -validity 12000 -dname "CN=WristLink" -storepass:env PASSWORD
+            echo "::notice::Signed with a new throwaway key: uninstall the old watch app before installing this one."
+          fi
+          echo "KEYSTORE_PATH=$KEY" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        working-directory: watch
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug
+
+      - name: Check the APK
+        run: |
+          cp watch/app/build/outputs/apk/release/app-release.apk WristLink-watch.apk
+          cp watch/app/build/outputs/apk/debug/app-debug.apk debug.apk
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$TOOLS/apksigner" verify --print-certs WristLink-watch.apk
+          "$TOOLS/aapt2" dump badging WristLink-watch.apk | grep -E "^package|sdkVersion|targetSdk|uses-permission"
+          ls -la WristLink-watch.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristLink-watch
+          path: WristLink-watch.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: debug.apk
+          retention-days: 3
+
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/publish.sh WristLink-watch.apk
+
+  try-it:
+    if: inputs.try_it
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WristLink-watch
+      - name: Open the app on a virtual watch
+        run: .github/try-watch.sh WristLink-watch.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-pictures
+          path: shots

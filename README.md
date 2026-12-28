@@ -1,0 +1,43 @@
+# WristLink
+
+Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
+
+- **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
+  services iOS has built in (ANCS and AMS). Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
+- **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors and sleep, and copies them
+  to Apple Health where the app's signature allows it.
+
+**To install, see [INSTALL.md](INSTALL.md).**
+
+## Building
+
+GitHub Actions does it. A push that changes `watch/` or `ios/` builds that app and replaces it on the
+[latest release](../../releases/tag/latest). iPhone builds use a GitHub Mac, whose minutes count ten times against the
+free allowance.
+
+No signing key is kept in this repository. Each watch build is signed with a new throwaway key, so before installing a
+newer watch app, uninstall the old one. To have updates install over the old app, make a key once and add it under
+**Settings > Secrets and variables > Actions**:
+
+```
+keytool -genkeypair -keystore watch.keystore -storetype PKCS12 -alias wristlink -keyalg RSA -keysize 3072 -validity 12000 -dname "CN=WristLink"
+base64 -w0 watch.keystore
+```
+
+`KEYSTORE_BASE64` is what the second line prints, `KEYSTORE_PASSWORD` the password you chose.
+
+## What has been tested
+
+The builds, the unit tests, and that both apps open and show their screens in emulators. The emulators have no
+Bluetooth, so pairing, notifications, calls, music and health sync have to be tried on the real watch and iPhone.
+WatchBridge, the base of the watch app, was tested by its authors on a Galaxy Watch7.
+
+## How the two talk
+
+The watch is the Bluetooth server for health readings; `HealthLinkProtocol.kt` describes the messages and
+`ios/WristLink/Protocol.swift` mirrors it. Both sides test against the same bytes. Readings leave the watch only after
+the iPhone has confirmed it stored them.
+
+## Licence
+
+MIT parts and their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

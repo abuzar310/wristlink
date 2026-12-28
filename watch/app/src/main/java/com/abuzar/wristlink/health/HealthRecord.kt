@@ -1,0 +1,65 @@
+package com.abuzar.wristlink.health
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * One health reading from the watch: a heart rate at a moment (start == end), or an amount
+ * (steps, metres, floors) or sleep over an interval.
+ */
+data class HealthRecord(
+    val type: Byte,
+    val startMs: Long,
+    val endMs: Long,
+    val value: Double
+) {
+    /** Wire format, shared with the iPhone app (Protocol.swift): u8, i64, i64, f32, little endian. */
+    fun encode(): ByteArray = ByteBuffer.allocate(SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        .put(type).putLong(startMs).putLong(endMs).putFloat(value.toFloat())
+        .array()
+
+    companion object {
+        const val SIZE = 21
+
+        const val TYPE_HEART_RATE: Byte = 1
+        const val TYPE_STEPS: Byte = 2
+        const val TYPE_DISTANCE: Byte = 3
+        const val TYPE_FLOORS: Byte = 4
+        const val TYPE_SLEEP: Byte = 5
+
+        private const val HEART_RATE_BUCKET_MS = 60_000L
+        private const val AMOUNT_BUCKET_MS = 5 * 60_000L
+
+        /**
+         * The watch can deliver a reading every second. Keep one average heart rate per minute
+         * and one total per five minutes: enough for Apple Health, and far less to send.
+         */
+        fun compact(records: List<HealthRecord>): List<HealthRecord> =
+            records
+                .filter { it.value > 0 && it.value.isFinite() && it.endMs >= it.startMs }
+                .groupBy { r ->
+                    when (r.type) {
+                        TYPE_SLEEP -> Triple(r.type, r.startMs, r.endMs)
+                        TYPE_HEART_RATE -> Triple(r.type, r.startMs / HEART_RATE_BUCKET_MS, 0L)
+                        else -> Triple(r.type, r.startMs / AMOUNT_BUCKET_MS, 0L)
+                    }
+                }
+                .values
+                .map { group ->
+                    val first = group.first()
+                    when (first.type) {
+                        TYPE_SLEEP -> first
+                        TYPE_HEART_RATE -> {
+                            val at = group.minOf { it.startMs }
+                            first.copy(startMs = at, endMs = at, value = group.map { it.value }.average())
+                        }
+                        else -> first.copy(
+                            startMs = group.minOf { it.startMs },
+                            endMs = group.maxOf { it.endMs },
+                            value = group.sumOf { it.value }
+                        )
+                    }
+                }
+                .sortedBy { it.startMs }
+    }
+}

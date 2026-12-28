@@ -1,0 +1,45 @@
+# Builds "ADB Client" for iPhone, an open-source app (GPL-3.0) that can install the watch app from
+# the iPhone, so no computer is needed. Built here from its source at a fixed, reviewed commit
+# instead of using someone's ready-made file. Run by hand; it rarely needs building again.
+name: Watch installer for iPhone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lionlggnd/ADBClient-iOS
+          ref: 31057ba6defd0d1a7454503e662f49b05ef21c2a
+          path: adb
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)"
+      - name: Build
+        working-directory: adb
+        run: |
+          bash scripts/build-boringssl.sh > boringssl.log 2>&1 || { tail -30 boringssl.log; exit 1; }
+          grep "BoringSSL commit" boringssl.log
+          brew install xcodegen >/dev/null
+          xcodegen generate
+          xcodebuild -project ADBClient.xcodeproj -target ADBClient -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 \
+            || { grep error: build.log | head -20; exit 1; }
+          mkdir Payload && cp -R build/Release-iphoneos/ADBClient.app Payload/
+          zip -qry ../Watch-installer-iphone.ipa Payload
+          ls -la ../Watch-installer-iphone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Watch-installer-iphone
+          path: Watch-installer-iphone.ipa
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/publish.sh Watch-installer-iphone.ipa

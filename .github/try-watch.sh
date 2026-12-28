@@ -1,0 +1,59 @@
+#!/bin/bash
+# Installs the app on a Wear OS emulator, opens its screens and takes pictures. The emulator has no
+# iPhone to pair with: this shows that the app starts and its screens work, not the Bluetooth link.
+set -euo pipefail
+APK="$1"
+IMAGE="system-images;android-34;android-wear;x86_64"
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+yes | sdkmanager --licenses >/dev/null || true
+sdkmanager "$IMAGE" emulator platform-tools >/dev/null
+echo no | avdmanager create avd -n watch -k "$IMAGE" -d wearos_large_round
+emulator -avd watch -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emulator.log 2>&1 &
+adb wait-for-device
+timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+sleep 20
+APP=com.abuzar.wristlink
+mkdir -p shots
+adb install -r "$APK"
+for p in BLUETOOTH_SCAN BLUETOOTH_CONNECT BLUETOOTH_ADVERTISE ACCESS_FINE_LOCATION POST_NOTIFICATIONS READ_PHONE_STATE ANSWER_PHONE_CALLS BODY_SENSORS ACTIVITY_RECOGNITION BODY_SENSORS_BACKGROUND; do
+  adb shell pm grant $APP android.permission.$p || echo "not granted: $p"
+done
+adb logcat -c
+shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
+tap_text() { # Scrolls until the text is on screen, then taps it
+  for _ in 1 2 3 4 5 6 7 8; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    XY=$(adb shell cat /sdcard/ui.xml | python3 -c '
+import re,sys
+want=sys.argv[1]
+m=[n for n in re.findall(r"<node[^>]*>", sys.stdin.read()) if f"text=\"{want}\"" in n]
+if m:
+    b=list(map(int,re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", m[0]).groups()))
+    y=(b[1]+b[3])//2
+    if 60 < y < 400: print((b[0]+b[2])//2, y)' "$1")
+    if [ -n "$XY" ]; then adb shell input tap $XY; return 0; fi
+    adb shell input swipe 220 330 220 170 300; sleep 1
+  done
+  echo "::error::\"$1\" isn't on the screen"; return 1
+}
+adb shell am start -W -n $APP/.MainActivity
+shot 01-welcome 5
+tap_text "Get Started"
+shot 02-home 6
+tap_text "Health sync"
+shot 03-health 5
+adb shell input keyevent BACK; sleep 2
+tap_text "Settings"
+shot 04-settings
+adb shell input keyevent BACK; sleep 2
+adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
+adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
+adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true
+adb logcat -d > shots/log.txt
+grep -E "HealthRecorder|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
+if grep -q "FATAL EXCEPTION" shots/log.txt && grep -A3 "FATAL EXCEPTION" shots/log.txt | grep -q $APP; then
+  echo "::error::The app crashed"; grep -A30 "FATAL EXCEPTION" shots/log.txt | head -60; exit 1
+fi
+adb shell pidof $APP

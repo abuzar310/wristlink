@@ -1,0 +1,74 @@
+# Builds the iPhone app on a GitHub Mac and puts WristLink-iphone.ipa on the "latest" release.
+# The .ipa isn't signed with an Apple ID: SideStore, Sideloadly or xtool do that when they install it.
+# Mac minutes count ten times against the free Actions allowance, so this runs only when ios/ changes.
+name: iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/iphone.yml"]
+  workflow_dispatch:
+    inputs:
+      try_it:
+        description: "Also open the app in the iPhone simulator and take pictures"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iphone
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Check the watch messages and the readings file
+        run: ios/Checks/run.sh
+      - name: Build
+        working-directory: ios
+        run: |
+          brew install xcodegen >/dev/null
+          xcodegen generate
+          xcodebuild -project WristLink.xcodeproj -scheme WristLink -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} MARKETING_VERSION=1.0.${{ github.run_number }} \
+            build > build.log 2>&1 || { grep -E "error:|warning: unre" build.log | sort -u | head -40; tail -5 build.log; exit 1; }
+          grep -E "WristLink/.*warning:" build.log | sort -u | head -20 || true
+      - name: Pack the .ipa
+        working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/WristLink.app Payload/
+          # A signature without an identity, only to carry the wish for HealthKit to the tool that signs it
+          codesign --force --sign - --entitlements WristLink/WristLink.entitlements --generate-entitlement-der Payload/WristLink.app
+          codesign -d --entitlements - --xml Payload/WristLink.app 2>/dev/null | grep -q com.apple.developer.healthkit
+          test -d Payload/WristLink.app/Metadata.appintents
+          plutil -p Payload/WristLink.app/Info.plist | grep -E 'CFBundle(Identifier|ShortVersion)|UIBackgroundModes|bluetooth|DTSDKName|MinimumOS'
+          zip -qry ../WristLink-iphone.ipa Payload
+          ls -la ../WristLink-iphone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristLink-iphone
+          path: WristLink-iphone.ipa
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/publish.sh WristLink-iphone.ipa
+
+      - name: Open it in the simulator
+        if: inputs.try_it
+        run: .github/try-iphone.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.try_it
+        with:
+          name: iphone-pictures
+          path: shots

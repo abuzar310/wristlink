@@ -1,0 +1,23 @@
+#!/bin/bash
+# Opens the app in the iPhone simulator and takes pictures, first as new, then with made-up readings.
+# The simulator has no Bluetooth: this shows that the app starts and how it looks, not the link.
+set -euo pipefail
+mkdir -p shots
+cd ios
+xcodebuild -project WristLink.xcodeproj -scheme WristLink -configuration Debug -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim build > sim.log 2>&1 || { grep error: sim.log | head; exit 1; }
+DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+found = [d for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds if "Pro Max" in d["name"]]
+print(found[-1]["udid"])')
+xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+xcrun simctl install "$DEVICE" build-sim/Build/Products/Debug-iphonesimulator/WristLink.app
+APP=com.abuzar.wristlink
+xcrun simctl launch "$DEVICE" $APP; sleep 8
+xcrun simctl io "$DEVICE" screenshot ../shots/01-new.png
+xcrun simctl terminate "$DEVICE" $APP
+xcrun simctl launch "$DEVICE" $APP -demo; sleep 6
+xcrun simctl io "$DEVICE" screenshot ../shots/02-connected.png
+xcrun simctl ui "$DEVICE" appearance dark; sleep 3
+xcrun simctl io "$DEVICE" screenshot ../shots/03-dark.png
+xcrun simctl spawn "$DEVICE" launchctl list | grep $APP
