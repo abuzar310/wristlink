@@ -22,7 +22,12 @@ step "opening"
 xcrun simctl launch "$DEVICE" $APP; sleep 15
 xcrun simctl io "$DEVICE" screenshot ../shots/01-new.png
 xcrun simctl terminate "$DEVICE" $APP
-xcrun simctl launch "$DEVICE" $APP -demo; sleep 10
+PID=$(xcrun simctl launch "$DEVICE" $APP -demo | awk '{print $NF}')
+sleep 10
+xcrun simctl io "$DEVICE" screenshot ../shots/02-after-10s.png
+# Where the app spends its time, in case it is stuck
+sample "$PID" 3 -file ../shots/02-sample.txt >/dev/null 2>&1 || true
+sleep 45
 xcrun simctl io "$DEVICE" screenshot ../shots/02-connected.png
 xcrun simctl ui "$DEVICE" appearance dark; sleep 3
 xcrun simctl io "$DEVICE" screenshot ../shots/03-dark.png
