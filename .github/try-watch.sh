@@ -48,7 +48,7 @@ if m:
   echo "::error::\"$1\" isn't on the screen"; return 1
 }
 adb shell am start -W -n $APP/.MainActivity
-shot 01-welcome 5
+shot 01-welcome 12
 tap_text "Get Started"
 shot 02-home 6
 tap_text "Health sync"
@@ -66,6 +66,7 @@ timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
 adb shell cat /sdcard/ui.xml | grep -c "Ready to Pair" || { echo "::error::The pairing screen didn't change"; FAILED=1; }
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
+adb shell am start -n $APP/.ui.RestTimerActivity; shot 09-timer
 # Sample content, from the debug build
 adb install -r "$DEMO"
 for s in home music call talking camera timer connecting paired; do

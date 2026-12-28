@@ -133,7 +133,7 @@ fun NowPlayingContent(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    if (state.available) "Start something on your iPhone" else "Open WristLink to connect it",
+                    if (state.available) "Start something on your iPhone" else "Connect it in WristLink",
                     style = MaterialTheme.typography.caption1,
                     color = Sys.Secondary,
                     textAlign = TextAlign.Center

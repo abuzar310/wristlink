@@ -54,9 +54,7 @@ fun HealthScreen(settings: SettingsManager, onAllow: () -> Unit, onChanged: () -
                 onCheckedChange = {
                     settings.setHealthSync(it)
                     onChanged()
-                },
-                icon = R.drawable.ic_notif_health,
-                tint = Sys.Red
+                }
             )
         }
         if (enabled && !(heart && activity && background)) {
@@ -75,10 +73,11 @@ fun HealthScreen(settings: SettingsManager, onAllow: () -> Unit, onChanged: () -
             }
         }
         item {
-            ValueRow(
-                "iPhone app",
-                if (appConnected) "Connected" else "Not connected",
-                if (appConnected) Sys.Green else Sys.Secondary
+            ListRow(
+                title = "iPhone app",
+                subtitle = if (appConnected) "Connected" else "Not connected",
+                icon = R.drawable.ic_phone,
+                tint = if (appConnected) Sys.Green else Sys.Gray
             )
         }
         item { ValueRow("Waiting", if (pending == 0) "None" else "$pending") }

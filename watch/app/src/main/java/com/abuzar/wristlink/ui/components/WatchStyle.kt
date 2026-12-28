@@ -348,9 +348,9 @@ fun ProgressRing(progress: Float, color: Color, width: Dp, modifier: Modifier = 
     }
 }
 
-/** Circles that spread out from the middle while the watch waits for the iPhone. */
+/** Circles that spread out from behind [content], whose share of the width is [start]. */
 @Composable
-fun Ripple(color: Color, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun Ripple(color: Color, start: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val time by rememberInfiniteTransition(label = "ripple").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "ripple"
     )
@@ -358,7 +358,7 @@ fun Ripple(color: Color, modifier: Modifier = Modifier, content: @Composable Box
         Canvas(Modifier.fillMaxSize()) {
             for (i in 0 until 3) {
                 val t = (time + i / 3f) % 1f
-                drawCircle(color.copy(alpha = (1f - t) * 0.38f), radius = size.minDimension / 2 * (0.42f + 0.58f * t))
+                drawCircle(color.copy(alpha = (1f - t) * 0.5f), radius = size.minDimension / 2 * (start + (1f - start) * t))
             }
         }
         content()

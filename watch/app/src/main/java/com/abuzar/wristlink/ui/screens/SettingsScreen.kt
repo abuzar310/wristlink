@@ -44,7 +44,7 @@ fun SettingsScreen(settings: SettingsManager) {
             SwitchRow("Vibration", vibration, { settings.setVibrationEnabled(it) }, "Calls always vibrate")
         }
         item {
-            SwitchRow("Respect Do Not Disturb", respectDnd, { settings.setRespectDnd(it) }, "Stay silent while it's on, on the watch")
+            SwitchRow("Respect Do Not Disturb", respectDnd, { settings.setRespectDnd(it) })
         }
         item {
             SwitchRow("iPhone battery alert", phoneBatteryAlert, { settings.setPhoneBatteryAlert(it) }, "Below 20%")

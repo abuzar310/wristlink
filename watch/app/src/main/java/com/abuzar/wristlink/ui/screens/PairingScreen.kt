@@ -107,7 +107,7 @@ fun PairingContent(
             state == State.ADVERTISING -> {
                 item {
                     Centered {
-                        Ripple(Sys.Blue, Modifier.size(82.dp)) { IconBadge(R.drawable.ic_phone, Sys.Blue, 38.dp) }
+                        Ripple(Sys.Blue, 0.44f, Modifier.size(86.dp)) { IconBadge(R.drawable.ic_phone, Sys.Blue, 38.dp) }
                     }
                 }
                 item { ScreenTitle("Ready to Pair") }

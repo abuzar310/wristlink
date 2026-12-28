@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -100,8 +101,10 @@ class IncomingCallActivity : ComponentActivity() {
 @Composable
 fun IncomingCallScreen(callerName: String, onAccept: () -> Unit, onDecline: () -> Unit) {
     CallLayout(callerName, detail = { Text("iPhone", style = MaterialTheme.typography.body2, color = Sys.Secondary) }) {
-        CallButton(R.drawable.ic_call_decline, "Decline", Sys.Red, onDecline)
-        Ripple(Sys.Green, Modifier.size(84.dp)) {
+        Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+            CallButton(R.drawable.ic_call_decline, "Decline", Sys.Red, onDecline)
+        }
+        Ripple(Sys.Green, 0.7f, Modifier.size(88.dp)) {
             CallButton(R.drawable.ic_call_accept, "Accept", Sys.Green, onAccept)
         }
     }
@@ -111,7 +114,7 @@ fun IncomingCallScreen(callerName: String, onAccept: () -> Unit, onDecline: () -
 @Composable
 fun CallLayout(callerName: String, detail: @Composable () -> Unit, buttons: @Composable RowScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(top = 34.dp, bottom = 14.dp, start = 20.dp, end = 20.dp),
+        modifier = Modifier.fillMaxSize().padding(top = 34.dp, bottom = 8.dp, start = 20.dp, end = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -127,7 +130,6 @@ fun CallLayout(callerName: String, detail: @Composable () -> Unit, buttons: @Com
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
             content = buttons
         )
     }
