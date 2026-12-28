@@ -1,0 +1,26 @@
+# Tests the Windows installer for the watch app and puts it on the "latest" release.
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        shell: pwsh
+        run: windows/test.ps1
+      - name: Put it on the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/publish.sh windows/Install-on-watch.bat
