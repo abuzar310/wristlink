@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   try:
@@ -19,8 +19,12 @@ jobs:
         run: gh release download latest -p WristLink-watch.apk
       - name: Open it on a virtual watch
         run: .github/try-watch.sh WristLink-watch.apk
-      - uses: actions/upload-artifact@v4
+      - name: Put the pictures on the "pictures" release
         if: always()
-        with:
-          name: watch-pictures
-          path: shots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pictures >/dev/null 2>&1 || gh release create pictures --prerelease --latest=false \
+            --title "Pictures from the test runs" --notes "From a virtual watch and iPhone, with made-up readings."
+          cd shots && for f in *; do mv "$f" "watch-$f"; done
+          gh release upload pictures ./* --clobber --repo "$GITHUB_REPOSITORY"
