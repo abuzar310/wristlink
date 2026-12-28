@@ -1,62 +1,55 @@
 # Install WristLink
 
-You need the Galaxy Watch, the iPhone, and both on the same Wi-Fi. No reset of the watch.
+You need the watch, the iPhone and a Windows computer, all on the same Wi-Fi. The watch does not have to be reset.
 
-Files are on the [latest release](../../releases/tag/latest). Open that page in Safari on the iPhone, signed in to
-GitHub, and download:
+Get the files from the [latest release](https://github.com/abuzar310/wristlink/releases/tag/latest).
 
-- `WristLink-iphone.ipa`: the iPhone app
-- `Watch-installer-iphone.ipa`: ADB Client, which puts the watch app on the watch from the iPhone
-- `WristLink-watch.apk`: the watch app
+## 1. The watch
 
-## 1. iPhone
+1. On the computer, download **Install-on-watch.bat** and double-click it. If Windows warns that it doesn't know the
+   file, choose **More info**, then **Run anyway**.
+2. Follow what it says. It tells you which three settings to open on the watch, then asks for the address and the
+   6-digit code that the watch shows.
 
-Install the two `.ipa` files the way you installed your last app (SideStore, Sideloadly or xtool).
-A free Apple ID allows three sideloaded apps at a time. The installer can be deleted once the watch app is on.
+## 2. The iPhone
 
-## 2. Watch app
+Install **WristLink-iphone.ipa** the way you installed your last app: Sideloadly, SideStore or xtool.
 
-On the watch:
-
-1. **Settings > About watch > Software information**, tap **Software version** until it says developer mode is on.
-2. **Settings > Developer options**: turn on **ADB debugging**, then **Wireless debugging**.
-3. In **Wireless debugging**, tap **Pair new device**. Leave that screen open.
-
-On the iPhone, in **ADB Client**:
-
-4. Under **Discovered on network**, tap the pairing entry (or type the address and port from the watch), enter the
-   6-digit code and tap **Pair**.
-5. Connect: tap the watch under **Discovered on network**, or type the address and port that the main
-   Wireless debugging screen shows. This port is a different one from the pairing port.
-6. **Apps**, the menu at the top, **Install APK…**, choose `WristLink-watch.apk`, **Install**.
-
-With a computer instead:
-
-```
-adb pair <address:port from Pair new device> <code>
-adb connect <address:port from Wireless debugging>
-adb install -r WristLink-watch.apk
-```
-
-Turn **Wireless debugging** off again afterwards.
+If the iPhone says the developer isn't trusted: **Settings > General > VPN & Device Management**, tap your Apple ID,
+**Trust**.
 
 ## 3. Connect them
 
-1. If an Android phone is linked to the watch, turn that phone's Bluetooth off. The watch hides from the iPhone
-   while it's connected there.
-2. On the watch: open **WristLink**, allow what it asks, **Connect**, **Start Pairing**.
-3. On the iPhone: open **WristLink**, **Connect watch**. Tap **Pair**, then **Allow** for notifications.
-4. On the watch: **WristLink > Health sync**, allow the sensors, and choose **All the time** for heart rate.
-5. For calls on the watch: iPhone **Settings > Bluetooth**, and tap the watch if it says Not Connected.
+1. If an Android phone is linked to the watch, turn that phone's Bluetooth off first. The watch can stay hidden from
+   the iPhone while it's connected there.
+2. On the watch: open **WristLink**, allow what it asks, tap **Connect**, then **Start Pairing**.
+3. On the iPhone: open **WristLink** and tap **Connect watch**. Tap **Pair**, then **Allow** for notifications.
+4. On the watch: **WristLink > Health sync**. Allow the sensors, and choose **All the time** for heart rate.
+5. To talk on the watch: iPhone **Settings > Bluetooth**, and tap the watch if it says Not Connected.
 
 Send yourself a message to try it.
 
 ## Good to know
 
-- Installing a newer watch app: uninstall the old one on the watch first, then repeat step 2, and allow its permissions
-  again.
-- With a free Apple ID the iPhone app stops opening after 7 days until you refresh it. Notifications, calls and music
-  don't use the iPhone app, so those carry on.
-- Apple Health: some sideloading tools leave Apple's health permission out. The app says so if that happens, and shows
-  how to copy the readings with Shortcuts instead.
-- Replying to messages from the watch isn't possible: iOS doesn't let other makers' watches do it.
+- **After 7 days**, with a free Apple ID, the iPhone app stops opening until you refresh or reinstall it.
+  Notifications, calls and music don't go through that app, so they should carry on.
+- **Apple Health** may not work with a free Apple ID, because some sideloading tools leave out the permission it needs.
+  The app tells you if that happened, and shows how to copy the readings with Shortcuts instead.
+- **A newer watch app**: run Install-on-watch.bat again. It asks before it removes the old one, and you allow the
+  permissions again.
+- **Replying to messages** from the watch isn't possible. iOS doesn't let other makers' watches do it.
+
+<details>
+<summary>Without a computer, or on a Mac or Linux</summary>
+
+Turn on Wireless debugging on the watch (Settings > Developer options), open **Pair new device**, then:
+
+```
+adb pair <address and port from Pair new device> <code>
+adb connect <address and port from Wireless debugging>
+adb install -r WristLink-watch.apk
+```
+
+ADB Client, an open-source iPhone app, can do the same. The "Watch installer for iPhone" workflow builds it from source.
+
+</details>
