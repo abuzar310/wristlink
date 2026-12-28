@@ -21,12 +21,18 @@ enum Demo {
                 let at = start + m * minute
                 let awake = m > 420 && m < 1380
                 let busy = awake && [8, 13, 18].contains(m / 60)
-                readings.append(Reading(kind: .heartRate, startMs: at, endMs: at,
-                                        value: (awake ? 72 : 54) + (busy ? 26 : 0) + 6 * sin(Double(m) / 47) + Double((m / 10 + day * 3) % 7)))
+                let base: Double = busy ? 98 : awake ? 72 : 54
+                let wave = 6 * sin(Double(m) / 47)
+                let jitter = Double((m / 10 + day * 3) % 7)
+                readings.append(Reading(kind: .heartRate, startMs: at, endMs: at, value: base + wave + jitter))
                 if awake {
-                    readings.append(Reading(kind: .steps, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 280 : 18) + (m + day * 37) % 60)))
-                    readings.append(Reading(kind: .distance, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 205 : 12) + (m + day * 37) % 42)))
-                    if busy && m % 60 == 0 { readings.append(Reading(kind: .floors, startMs: at, endMs: at + 5 * minute, value: Double(1 + (day + m / 60) % 3))) }
+                    let spread = m + day * 37
+                    readings.append(Reading(kind: .steps, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 280 : 18) + spread % 60)))
+                    readings.append(Reading(kind: .distance, startMs: at, endMs: at + 5 * minute, value: Double((busy ? 205 : 12) + spread % 42)))
+                    if busy && m % 60 == 0 {
+                        let floors = 1 + (day + m / 60) % 3
+                        readings.append(Reading(kind: .floors, startMs: at, endMs: at + 5 * minute, value: Double(floors)))
+                    }
                 }
             }
         }
