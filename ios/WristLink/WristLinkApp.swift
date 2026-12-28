@@ -6,10 +6,10 @@ struct WristLinkApp: App {
 
     init() {
         // Right at launch, also in the background: iOS hands the watch's connection over here
-        WatchLink.shared.start()
         #if DEBUG
-        Demo.applyIfAsked()
+        if Demo.applyIfAsked() { return }
         #endif
+        WatchLink.shared.start()
     }
 
     var body: some Scene {

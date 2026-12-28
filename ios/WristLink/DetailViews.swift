@@ -72,7 +72,8 @@ struct WatchView: View {
                                 Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             }
                         }
-                        ConnectButton()
+                        // Room for the button's shadow
+                        ConnectButton().padding(.horizontal, 12).padding(.bottom, 12)
                     }
                     .frame(maxWidth: .infinity)
                 }

@@ -6,9 +6,12 @@ import Foundation
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
 
-    static func applyIfAsked() {
-        if screen == "searching" { return WatchLink.shared.pretend(.searching) }
-        guard UserDefaults.standard.bool(forKey: "demo") else { return }
+    static func applyIfAsked() -> Bool {
+        if screen == "searching" {
+            WatchLink.shared.pretend(.searching)
+            return true
+        }
+        guard UserDefaults.standard.bool(forKey: "demo") else { return false }
         UserDefaults.standard.set(UUID().uuidString, forKey: "watchID")
         let minute: Int64 = 60_000
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
@@ -38,6 +41,7 @@ enum Demo {
         }
         try? ReadingStore.shared.add(readings)
         WatchLink.shared.pretend(.connected)
+        return true
     }
 }
 #endif
