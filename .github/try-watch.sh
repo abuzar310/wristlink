@@ -9,10 +9,18 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 yes | sdkmanager --licenses >/dev/null || true
 sdkmanager "$IMAGE" emulator platform-tools >/dev/null
+# avdmanager and emulator otherwise disagree about where virtual devices live
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd -n watch -k "$IMAGE" -d wearos_large_round
 emulator -avd watch -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emulator.log 2>&1 &
-adb wait-for-device
-timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+EMULATOR=$!
+for i in $(seq 1 100); do
+  [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ] && break
+  kill -0 $EMULATOR 2>/dev/null || { echo "::error::The emulator stopped"; tail -40 emulator.log; exit 1; }
+  sleep 3
+done
+echo "Started after about $((i * 3)) s"
 sleep 20
 APP=com.abuzar.wristlink
 mkdir -p shots
@@ -24,7 +32,7 @@ adb logcat -c
 shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
 tap_text() { # Scrolls until the text is on screen, then taps it
   for _ in 1 2 3 4 5 6 7 8; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     XY=$(adb shell cat /sdcard/ui.xml | python3 -c '
 import re,sys
 want=sys.argv[1]
