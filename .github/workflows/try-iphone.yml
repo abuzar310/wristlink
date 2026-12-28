@@ -14,14 +14,18 @@ permissions:
 jobs:
   try:
     runs-on: ${{ inputs.mac }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Make the project
         working-directory: ios
-        run: brew install xcodegen >/dev/null && xcodegen generate
+        # The ready-made copy: Homebrew takes minutes on an Intel Mac
+        run: |
+          curl -sfLo "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.0/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Open it in the simulator
-        timeout-minutes: 14
+        timeout-minutes: 22
         run: .github/try-iphone.sh
       - name: Put the pictures on the "pictures" release
         if: always()
