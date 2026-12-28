@@ -152,7 +152,6 @@ fun PairingScreen(
                         AdvertisingContent()
                     }
                     item {
-                        Spacer(Modifier.height(12.dp))
                         Chip(
                             onClick = {
                                 val adv = WristLinkService.advertiser
@@ -169,7 +168,7 @@ fun PairingScreen(
                                 )
                             },
                             colors = ChipDefaults.secondaryChipColors(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                         )
                     }
                 }
@@ -177,40 +176,44 @@ fun PairingScreen(
                 ConnectionStateMachine.State.CONNECTING,
                 ConnectionStateMachine.State.CONNECTED -> {
                     item {
-                        Spacer(Modifier.height(16.dp))
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Connecting...\nAccept pairing on phone\nif prompted",
-                            style = MaterialTheme.typography.body2,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colors.onSurfaceVariant
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(16.dp))
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Connecting...\nAccept pairing on phone\nif prompted",
+                                style = MaterialTheme.typography.body2,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colors.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
                 else -> {
                     item {
-                        Spacer(Modifier.height(12.dp))
-                        Chip(
-                            onClick = onStartAdvertising,
-                            label = {
-                                Text(
-                                    text = "Start Pairing",
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            },
-                            colors = ChipDefaults.primaryChipColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Makes this watch visible\nto your phone",
-                            style = MaterialTheme.typography.caption2,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colors.onSurfaceVariant
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(12.dp))
+                            Chip(
+                                onClick = onStartAdvertising,
+                                label = {
+                                    Text(
+                                        text = "Start Pairing",
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                },
+                                colors = ChipDefaults.primaryChipColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Makes this watch visible\nto your phone",
+                                style = MaterialTheme.typography.caption2,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colors.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

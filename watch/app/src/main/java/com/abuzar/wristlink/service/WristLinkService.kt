@@ -11,6 +11,9 @@ import android.content.IntentFilter
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import com.abuzar.wristlink.MainActivity
 import com.abuzar.wristlink.R
@@ -76,21 +79,22 @@ class WristLinkService : Service() {
         /** Health permissions or the setting changed: start or stop recording accordingly. */
         const val ACTION_UPDATE_HEALTH = "com.abuzar.wristlink.service.UPDATE_HEALTH"
 
-        var connectionManager: BleConnectionManager? = null
+        // Compose state, so a screen that is already open notices when the service starts or stops
+        var connectionManager by mutableStateOf<BleConnectionManager?>(null)
             private set
-        var advertiser: BleAdvertiser? = null
+        var advertiser by mutableStateOf<BleAdvertiser?>(null)
             private set
-        var sessionManager: AncsSessionManager? = null
+        var sessionManager by mutableStateOf<AncsSessionManager?>(null)
             private set
-        var stateMachine: ConnectionStateMachine? = null
+        var stateMachine by mutableStateOf<ConnectionStateMachine?>(null)
             private set
-        var bondManager: BondManager? = null
+        var bondManager by mutableStateOf<BondManager?>(null)
             private set
-        var pipeline: AncsNotificationPipeline? = null
+        var pipeline by mutableStateOf<AncsNotificationPipeline?>(null)
             private set
-        var settingsManager: SettingsManager? = null
+        var settingsManager by mutableStateOf<SettingsManager?>(null)
             private set
-        var mediaManager: AmsMediaManager? = null
+        var mediaManager by mutableStateOf<AmsMediaManager?>(null)
             private set
         var healthLink: HealthLinkServer? = null
             private set

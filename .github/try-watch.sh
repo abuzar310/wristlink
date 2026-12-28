@@ -60,8 +60,11 @@ for _ in 1 2 3 4 5; do adb shell input swipe 220 170 220 350 200; done; sleep 1
 # Pairing starts the service that holds the Bluetooth link
 tap_text "Connect"; shot 07-pairing 5
 tap_text "Start Pairing"; shot 08-waiting 8
+timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+adb shell cat /sdcard/ui.xml | grep -c "Ready to Pair" || { echo "::error::The pairing screen didn't change"; FAILED=1; }
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
+adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"
 [[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }
