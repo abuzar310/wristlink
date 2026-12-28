@@ -56,12 +56,19 @@ adb shell input keyevent BACK; sleep 2
 tap_text "Settings"
 shot 04-settings
 adb shell input keyevent BACK; sleep 2
+for _ in 1 2 3 4 5; do adb shell input swipe 220 170 220 350 200; done; sleep 1
+# Pairing starts the service that holds the Bluetooth link
+tap_text "Connect"; shot 07-pairing 5
+tap_text "Start Pairing"; shot 08-waiting 8
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
-adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true
+SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
+echo "$SERVICES"
+[[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }
 adb logcat -d > shots/log.txt
 grep -E "HealthRecorder|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
 if grep -q "FATAL EXCEPTION" shots/log.txt && grep -A3 "FATAL EXCEPTION" shots/log.txt | grep -q $APP; then
   echo "::error::The app crashed"; grep -A30 "FATAL EXCEPTION" shots/log.txt | head -60; exit 1
 fi
 adb shell pidof $APP
+exit ${FAILED:-0}
