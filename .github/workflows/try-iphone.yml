@@ -21,6 +21,8 @@ jobs:
         working-directory: ios
         # The ready-made copy: Homebrew takes minutes on an Intel Mac
         run: |
+          # The newest Xcode brings the newest iOS
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)"
           curl -sfLo "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.0/xcodegen.zip
           unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
