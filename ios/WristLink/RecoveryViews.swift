@@ -39,7 +39,7 @@ struct RecoveryCard: View {
                 HStack(spacing: 18) {
                     RecoveryRing(score: score).frame(width: 84)
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(level.advice, systemImage: level.symbol).font(.headline)
+                        Advice(level: level)
                         Text(details).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -55,6 +55,18 @@ struct RecoveryCard: View {
         if let resting = recovery.resting { parts.append("Resting heart rate \(Int(resting.rounded())) bpm") }
         if let hours = recovery.hoursAsleep { parts.append("\(duration(hours * 3600)) asleep") }
         return parts.joined(separator: "\n")
+    }
+}
+
+private struct Advice: View {
+    let level: Recovery.Level
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: level.symbol).foregroundStyle(level.color).accessibilityHidden(true)
+            Text(level.advice)
+        }
+        .font(.headline)
     }
 }
 
@@ -85,7 +97,7 @@ struct RecoveryView: View {
                         let level = Recovery.level(score)
                         VStack(spacing: 14) {
                             RecoveryRing(score: score, size: .largeTitle).frame(width: 150)
-                            Label(level.advice, systemImage: level.symbol).font(.headline)
+                            Advice(level: level)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)

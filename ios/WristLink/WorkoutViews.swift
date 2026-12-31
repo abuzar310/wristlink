@@ -188,7 +188,7 @@ struct WorkoutView: View {
                 if let rate = workout.averageHeartRate { LabeledContent("Average heart rate", value: "\(Int(rate)) bpm") }
                 if let rate = workout.maxHeartRate { LabeledContent("Highest heart rate", value: "\(Int(rate)) bpm") }
             } header: {
-                Text("\(workout.start.formatted(date: .complete, time: .shortened)) to \(workout.end.formatted(date: .omitted, time: .shortened))")
+                Text("\(workout.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) to \(workout.end.formatted(date: .omitted, time: .shortened))")
                     .textCase(nil)
             }
             if heart.count > 3 {

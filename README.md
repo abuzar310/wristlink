@@ -3,9 +3,11 @@
 Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
 
 - **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
-  services iOS has built in (ANCS and AMS). Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
-- **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors and sleep, and copies them
-  to Apple Health where the app's signature allows it.
+  services iOS has built in (ANCS and AMS), and a workout mode with sets, heart rate zones and an effort
+  score. Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
+- **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep and workouts, works
+  out a recovery estimate from the nights, and copies the readings (not the workouts) to Apple Health where the app's
+  signature allows it.
 
 **To install, see [INSTALL.md](INSTALL.md).**
 
@@ -36,7 +38,8 @@ WatchBridge, the base of the watch app, was tested by its authors on a Galaxy Wa
 
 The watch is the Bluetooth server for health readings; `HealthLinkProtocol.kt` describes the messages and
 `ios/WristLink/Protocol.swift` mirrors it. Both sides test against the same bytes. Readings leave the watch only after
-the iPhone has confirmed it stored them.
+the iPhone has confirmed it stored them. When it asks, the iPhone app says which record types it knows, and the watch
+keeps the others: an app can confirm only what it can store.
 
 ## Licence
 

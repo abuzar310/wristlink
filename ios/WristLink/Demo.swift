@@ -40,7 +40,15 @@ enum Demo {
                 }
             }
         }
-        try? ReadingStore.shared.add(readings, parts: days > 0 ? [] : workouts(midnight: midnight).filter { $0.endMs < now })
+        let parts = days > 0 ? [] : workouts(midnight: midnight).filter { $0.endMs < now }
+        // During a workout the heart rate goes with what the workout says
+        for part in parts where part.field == .averageHeartRate {
+            readings.removeAll { $0.kind == .heartRate && $0.startMs >= part.startMs && $0.startMs < part.endMs }
+            for (i, at) in stride(from: part.startMs, to: part.endMs, by: Int64.Stride(minute)).enumerated() {
+                readings.append(Reading(kind: .heartRate, startMs: at, endMs: at, value: part.value + 22 * sin(Double(i) / 4) - Double(max(0, 6 - i)) * 6))
+            }
+        }
+        try? ReadingStore.shared.add(readings, parts: parts)
         WatchLink.shared.pretend(.connected)
         return true
     }
