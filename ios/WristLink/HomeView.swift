@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The welcome screen until a watch is connected, then the two tabs.
+/// The welcome screen until a watch is connected, then the tabs.
 struct HomeView: View {
-    enum Tab { case today, watch }
+    enum Tab { case today, workouts, watch }
 
     private var link = WatchLink.shared
     @State private var tab: Tab
 
     init() {
         #if DEBUG
-        _tab = State(initialValue: Demo.screen == "watch" ? .watch : .today)
+        _tab = State(initialValue: Demo.screen == "watch" ? .watch : Demo.screen?.hasPrefix("workout") == true ? .workouts : .today)
         #else
         _tab = State(initialValue: .today)
         #endif
@@ -20,6 +20,8 @@ struct HomeView: View {
             TabView(selection: $tab) {
                 TodayView { tab = .watch }
                     .tabItem { Label("Today", systemImage: "heart.text.square.fill") }.tag(Tab.today)
+                WorkoutsView()
+                    .tabItem { Label("Workouts", systemImage: "figure.strengthtraining.traditional") }.tag(Tab.workouts)
                 WatchView()
                     .tabItem { Label { Text("Watch") } icon: { Image(uiImage: WatchGlyph.image) } }.tag(Tab.watch)
             }
@@ -48,7 +50,7 @@ struct WelcomeView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         Feature("bell.badge.fill", .red, "Notifications and Calls", "See them on your wrist, and answer calls there.")
                         Feature("music.note", .pink, "Music and Camera", "Play, skip and take photos from the watch.")
-                        Feature("heart.fill", .green, "Health", "Heart rate, steps and sleep from the watch, on this iPhone.")
+                        Feature("heart.fill", .green, "Health", "Heart rate, steps, sleep and workouts from the watch, on this iPhone.")
                     }
                     .padding(.horizontal, 8)
                 }

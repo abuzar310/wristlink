@@ -28,6 +28,11 @@ final class ReadingStore: @unchecked Sendable {
               health INTEGER NOT NULL DEFAULT 0, shortcut INTEGER NOT NULL DEFAULT 0,
               UNIQUE (kind, start, stop))
             """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS workout_part (
+              field INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
+              UNIQUE (field, start, stop))
+            """)
     }
 
     deinit { sqlite3_close(db) }
@@ -35,13 +40,17 @@ final class ReadingStore: @unchecked Sendable {
     // MARK: Writing
 
     /// Stores all of them or throws. A reading that's here already is left as it is.
-    func add(_ readings: [Reading]) throws {
+    func add(_ readings: [Reading], parts: [WorkoutPart] = []) throws {
         try queue.sync {
             try run("BEGIN")
             do {
                 for r in readings {
                     try run("INSERT OR IGNORE INTO reading (kind, start, stop, value) VALUES (?, ?, ?, ?)",
                             [.int(Int64(r.kind.rawValue)), .int(r.startMs), .int(r.endMs), .real(r.value)])
+                }
+                for p in parts {
+                    try run("INSERT OR IGNORE INTO workout_part (field, start, stop, value) VALUES (?, ?, ?, ?)",
+                            [.int(Int64(p.field.rawValue)), .int(p.startMs), .int(p.endMs), .real(p.value)])
                 }
                 try run("COMMIT")
             } catch {
@@ -71,6 +80,18 @@ final class ReadingStore: @unchecked Sendable {
             stored("SELECT rowid, kind, start, stop, value FROM reading WHERE kind = ? AND start >= ? AND start < ? ORDER BY start",
                    [.int(Int64(kind.rawValue)), .int(ms(span.start)), .int(ms(span.end))]).map(\.reading)
         }
+    }
+
+    /// Newest first.
+    func workouts() -> [Workout] {
+        let parts = queue.sync {
+            rows("SELECT field, start, stop, value FROM workout_part") { s -> WorkoutPart? in
+                guard let field = WorkoutPart.Field(rawValue: UInt8(clamping: sqlite3_column_int64(s, 0))) else { return nil }
+                return WorkoutPart(field: field, startMs: sqlite3_column_int64(s, 1), endMs: sqlite3_column_int64(s, 2),
+                                   value: sqlite3_column_double(s, 3))
+            }
+        }
+        return Workout.assemble(parts)
     }
 
     func total(_ kind: Reading.Kind, in span: DateInterval) -> Double {
@@ -129,17 +150,23 @@ final class ReadingStore: @unchecked Sendable {
     }
 
     private func stored(_ sql: String, _ values: [Value] = []) -> [Stored] {
+        rows(sql, values) { s in
+            guard let kind = Reading.Kind(rawValue: UInt8(clamping: sqlite3_column_int64(s, 1))) else { return nil }
+            return Stored(id: sqlite3_column_int64(s, 0), reading: Reading(
+                kind: kind,
+                startMs: sqlite3_column_int64(s, 2),
+                endMs: sqlite3_column_int64(s, 3),
+                value: sqlite3_column_double(s, 4)))
+        }
+    }
+
+    private func rows<T>(_ sql: String, _ values: [Value] = [], _ read: (OpaquePointer) -> T?) -> [T] {
         guard let statement = try? prepare(sql, values) else { return [] }
         defer { sqlite3_finalize(statement) }
-        var rows: [Stored] = []
+        var found: [T] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            guard let kind = Reading.Kind(rawValue: UInt8(clamping: sqlite3_column_int64(statement, 1))) else { continue }
-            rows.append(Stored(id: sqlite3_column_int64(statement, 0), reading: Reading(
-                kind: kind,
-                startMs: sqlite3_column_int64(statement, 2),
-                endMs: sqlite3_column_int64(statement, 3),
-                value: sqlite3_column_double(statement, 4))))
+            if let row = read(statement) { found.append(row) }
         }
-        return rows
+        return found
     }
 }

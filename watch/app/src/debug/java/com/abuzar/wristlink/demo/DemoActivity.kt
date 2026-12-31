@@ -54,7 +54,7 @@ class DemoActivity : ComponentActivity() {
                     }
                     "call" -> IncomingCallScreen("Sample Caller", {}, {})
                     "talking" -> OngoingCallScreen("Sample Caller") {}
-                    "workout-menu" -> WorkoutMenu(Today(6240, 8000, 1480, 2200, 11.4))
+                    "workout-menu" -> WorkoutMenu(Today(6240, 8000, 1480, 2200, 11.4, 74))
                     "workout" -> ActiveWorkoutScreen(sampleWorkout, 1_934_000)
                     "workout-rest" -> ActiveWorkoutScreen(sampleWorkout.copy(heartRate = 121), 1_990_000, restMs = 72_000)
                     "workout-paused" -> ActiveWorkoutScreen(
@@ -78,7 +78,7 @@ class DemoActivity : ComponentActivity() {
         reps = listOf(12, 10, 10, 8)
     )
     private val sampleResult = Workout(
-        WorkoutKind.STRENGTH, System.currentTimeMillis(), 2_885_000, 318.0, 128, 171,
+        WorkoutKind.STRENGTH, System.currentTimeMillis() - 3_000_000, System.currentTimeMillis(), 2_885_000, 318.0, 128, 171,
         listOf(420_000L, 780_000L, 960_000L, 480_000L, 90_000L), 118.0, listOf(12, 10, 10, 8, 12, 10)
     )
 

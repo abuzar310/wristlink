@@ -2,7 +2,7 @@
 import Foundation
 
 /// Made-up readings for screenshots in the simulator: launch with -demo 1, and -screen for another
-/// screen than the first. Not in the released app.
+/// screen than the first, and -days for fewer than thirty. Not in the released app.
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
 
@@ -17,14 +17,15 @@ enum Demo {
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         let midnight = Int64(Calendar.current.startOfDay(for: .now).timeIntervalSince1970 * 1000)
         var readings: [Reading] = []
-        for day in Int64(0)..<30 {
+        let days = UserDefaults.standard.integer(forKey: "days")
+        for day in Int64(0)..<Int64(days > 0 ? days : 30) {
             let start = midnight - day * 24 * 60 * minute
             readings.append(Reading(kind: .sleep, startMs: start - (20 + day * 7 % 45) * minute, endMs: start + (385 + day * 23 % 70) * minute, value: 1))
             for m in stride(from: Int64(0), to: 24 * 60, by: 10) where start + m * minute < now {
                 let at = start + m * minute
                 let awake = m > 420 && m < 1380
                 let busy = awake && [8, 13, 18].contains(m / 60)
-                let base: Double = busy ? 98 : awake ? 72 : 54
+                let base: Double = busy ? 98 : awake ? 72 : 51 + Double(day * 3 % 8)
                 let wave = 6 * sin(Double(m) / 47)
                 let jitter = Double((m / 10 + day * 3) % 7)
                 readings.append(Reading(kind: .heartRate, startMs: at, endMs: at, value: base + wave + jitter))
@@ -39,9 +40,40 @@ enum Demo {
                 }
             }
         }
-        try? ReadingStore.shared.add(readings)
+        try? ReadingStore.shared.add(readings, parts: days > 0 ? [] : workouts(midnight: midnight).filter { $0.endMs < now })
         WatchLink.shared.pretend(.connected)
         return true
+    }
+
+    private static func workouts(midnight: Int64) -> [WorkoutPart] {
+        let minute: Int64 = 60_000
+        // Days ago, starting minute, kind, calories, average and highest heart rate, minutes per zone, reps
+        let list: [(Int64, Int64, Workout.Kind, Double, Double, Double, [Double], [Double])] = [
+            (0, 7 * 60, .strength, 342, 128, 164, [9, 14, 16, 7, 2], [12, 12, 10, 10, 8, 8]),
+            (1, 18 * 60, .treadmill, 288, 142, 171, [3, 6, 12, 9, 1], []),
+            (3, 7 * 60 + 10, .strength, 310, 124, 158, [12, 15, 13, 4, 0], [15, 12, 12, 10]),
+            (4, 19 * 60, .walk, 164, 104, 121, [22, 13, 0, 0, 0], []),
+            (6, 7 * 60, .hiit, 275, 151, 182, [2, 4, 6, 8, 4], []),
+            (8, 7 * 60, .strength, 298, 121, 155, [14, 15, 11, 3, 0], [12, 10, 10, 8]),
+            (10, 18 * 60, .bike, 240, 132, 160, [5, 10, 12, 3, 0], []),
+            (12, 7 * 60, .strength, 305, 125, 159, [12, 14, 12, 4, 0], [12, 12, 10]),
+        ]
+        return list.flatMap { day, at, kind, calories, average, highest, zones, reps -> [WorkoutPart] in
+            let start = midnight - day * 24 * 60 * minute + at * minute
+            let seconds = zones.reduce(0, +) * 60
+            let end = start + Int64(seconds * 1000) + 2 * minute
+            func part(_ field: WorkoutPart.Field, _ value: Double, _ later: Int64 = 0) -> WorkoutPart {
+                WorkoutPart(field: field, startMs: start + later, endMs: end, value: value)
+            }
+            var load = 0.0
+            for (i, minutes) in zones.enumerated() { load += Double(i + 1) * minutes }
+            let fields: [WorkoutPart.Field] = [.zone1, .zone2, .zone3, .zone4, .zone5]
+            var parts = [part(.kind, Double(kind.rawValue)), part(.seconds, seconds), part(.calories, calories),
+                         part(.averageHeartRate, average), part(.maxHeartRate, highest), part(.load, load)]
+            for (field, minutes) in zip(fields, zones) where minutes > 0 { parts.append(part(field, minutes * 60)) }
+            for (i, n) in reps.enumerated() { parts.append(part(.set, n, Int64(i))) }
+            return parts
+        }
     }
 }
 #endif

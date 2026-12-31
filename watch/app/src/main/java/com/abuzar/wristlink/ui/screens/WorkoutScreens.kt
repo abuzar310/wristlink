@@ -51,7 +51,11 @@ import com.abuzar.wristlink.workout.formatDuration
 
 private val ZONE_COLORS = listOf(Sys.Teal, Sys.Green, Sys.Yellow, Sys.Orange, Sys.Red)
 
-data class Today(val steps: Int?, val stepsGoal: Int, val calories: Int?, val caloriesGoal: Int, val effort: Double)
+data class Today(
+    val steps: Int?, val stepsGoal: Int, val calories: Int?, val caloriesGoal: Int, val effort: Double,
+    /** From the iPhone, in percent. */
+    val recovery: Int? = null
+)
 
 /** Today's goals on top, and what can be started below. */
 @Composable
@@ -72,12 +76,20 @@ fun WorkoutMenu(
                 Gauge("Effort", "%.1f".format(today.effort), (today.effort / Effort.MAX).toFloat(), Sys.Blue)
             }
         }
+        today.recovery?.let {
+            val (color, advice) = when {
+                it >= 67 -> Sys.Green to "Ready for a hard day"
+                it >= 34 -> Sys.Orange to "Keep it moderate"
+                else -> Sys.Red to "Take it easy"
+            }
+            item { ListRow("Recovery $it%", advice, icon = R.drawable.ic_notif_health, tint = color) }
+        }
         for (kind in WorkoutKind.entries) {
             item { ListRow(kind.title, icon = R.drawable.ic_workout, tint = Sys.Green, onClick = { onStart(kind) }) }
         }
         item { ListRow("History", icon = R.drawable.ic_timer, tint = Sys.Orange, onClick = onHistory) }
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
-        item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest.") }
+        item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app.") }
     }
 }
 

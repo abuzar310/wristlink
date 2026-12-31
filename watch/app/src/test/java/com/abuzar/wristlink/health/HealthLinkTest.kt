@@ -1,5 +1,7 @@
 package com.abuzar.wristlink.health
 
+import com.abuzar.wristlink.workout.Workout
+import com.abuzar.wristlink.workout.WorkoutKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +24,28 @@ class HealthLinkTest {
                 "1107020006601874"
             ),
             frames
+        )
+    }
+
+    /** Also in ProtocolChecks.swift. */
+    @Test
+    fun `a workout is sent as records the iPhone app expects, without zeros`() {
+        val start = 1_767_000_000_000
+        val workout = Workout(
+            WorkoutKind.STRENGTH, start, start + 1_800_000, 1_700_000, 212.5, 128, null,
+            listOf(600_000, 0, 300_000, 0, 0), 25.0, listOf(12, 10)
+        )
+        val end = start + 1_800_000
+        val expected = listOf(32 to 1.0, 33 to 1700.0, 34 to 212.5, 35 to 128.0, 37 to 25.0, 41 to 600.0, 43 to 300.0, 48 to 12.0)
+            .map { (type, value) -> HealthRecord(type.toByte(), start, end, value) } + HealthRecord(48, start + 1, end, 10.0)
+        assertEquals(expected, workout.records())
+        assertEquals(
+            listOf(
+                "100920004668699b01000040bd83699b0100000000803f21004668699b01000040bd83699b0100000080d44422004668699b01000040bd83699b0100000080544323004668699b01000040bd83699b0100000000004325004668699b0100004" +
+                    "0bd83699b0100000000c84129004668699b01000040bd83699b010000000016442b004668699b01000040bd83699b0100000000964330004668699b01000040bd83699b0100000000404130014668699b01000040bd83699b01000000002041",
+                "110909003cb0db32"
+            ),
+            HealthLinkProtocol.frames(9, workout.records(), 512)!!.map(::hex)
         )
     }
 

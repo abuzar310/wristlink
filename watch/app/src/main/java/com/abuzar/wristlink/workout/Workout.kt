@@ -1,9 +1,13 @@
 package com.abuzar.wristlink.workout
 
 import androidx.health.services.client.data.ExerciseType
+import com.abuzar.wristlink.health.HealthRecord
 import kotlin.math.exp
 
-/** What can be recorded. Wear OS counts calories differently for each. */
+/**
+ * What can be recorded. Wear OS counts calories differently for each. The iPhone app is sent the
+ * place in this list, so new ones go at the end.
+ */
 enum class WorkoutKind(val title: String, val exercise: ExerciseType, val hasSets: Boolean = false) {
     STRENGTH("Strength", ExerciseType.STRENGTH_TRAINING, hasSets = true),
     TREADMILL("Treadmill", ExerciseType.RUNNING_TREADMILL),
@@ -17,6 +21,8 @@ enum class WorkoutKind(val title: String, val exercise: ExerciseType, val hasSet
 data class Workout(
     val kind: WorkoutKind,
     val startMs: Long,
+    val endMs: Long,
+    /** Without the pauses. */
     val durationMs: Long,
     val calories: Double?,
     val averageHeartRate: Int?,
@@ -28,6 +34,22 @@ data class Workout(
     val reps: List<Int>
 ) {
     val effort: Double get() = Effort.score(load)
+
+    /** For the iPhone app; see [HealthRecord]. */
+    fun records(): List<HealthRecord> = buildList {
+        fun put(type: Int, value: Number?, start: Long = startMs) {
+            val v = value?.toDouble() ?: return
+            if (v > 0 && v.isFinite()) add(HealthRecord(type.toByte(), start, maxOf(endMs, start), v))
+        }
+        put(HealthRecord.TYPE_WORKOUT.toInt(), kind.ordinal + 1)
+        put(HealthRecord.TYPE_WORKOUT_SECONDS.toInt(), durationMs / 1000)
+        put(HealthRecord.TYPE_WORKOUT_CALORIES.toInt(), calories)
+        put(HealthRecord.TYPE_WORKOUT_AVERAGE_HEART_RATE.toInt(), averageHeartRate)
+        put(HealthRecord.TYPE_WORKOUT_MAX_HEART_RATE.toInt(), maxHeartRate)
+        put(HealthRecord.TYPE_WORKOUT_LOAD.toInt(), load)
+        zoneMs.forEachIndexed { i, ms -> put(HealthRecord.TYPE_WORKOUT_ZONE_1 + i, ms / 1000) }
+        reps.forEachIndexed { i, n -> put(HealthRecord.TYPE_WORKOUT_SET.toInt(), n, startMs + i) }
+    }
 }
 
 /**

@@ -177,6 +177,13 @@ final class WatchLink: NSObject {
         expectAnswer()
     }
 
+    /// The watch shows today's recovery, but has no history to work it out from.
+    private func sendRecovery() {
+        guard let watch, let control, let score = Recovery.history(days: 1, store: .shared).last?.score else { return }
+        let day = Int(((Date.now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86_400).rounded(.down))
+        watch.writeValue(LinkProtocol.score(percent: score, day: day), for: control, type: .withResponse)
+    }
+
     /// If the watch goes quiet in the middle, start over instead of saying "syncing" forever.
     private func expectAnswer() {
         syncTimeout?.cancel()
@@ -196,14 +203,14 @@ final class WatchLink: NSObject {
         switch event {
         case nil:
             break
-        case .batch(let id, let count, let readings):
+        case .batch(let id, let count, let readings, let parts):
             do {
-                try ReadingStore.shared.add(readings)
+                try ReadingStore.shared.add(readings, parts: parts)
             } catch {
                 // Not acknowledged, so the watch keeps them
                 return problem("The readings couldn't be saved on this iPhone")
             }
-            note("\(readings.count) readings received")
+            note("\(readings.count) readings\(parts.isEmpty ? "" : " and a workout") received")
             damaged = 0
             dataVersion += 1
             if let watch, let control {
@@ -215,6 +222,7 @@ final class WatchLink: NSObject {
             status = .connected
             lastSync = .now
             UserDefaults.standard.set(lastSync, forKey: Keys.lastSync)
+            sendRecovery()
             Task { await AppleHealth.shared.saveNew() }
         case .hint:
             if status != .syncing { pull() }

@@ -129,7 +129,10 @@ class WorkoutService : Service() {
         }
 
         private fun WorkoutState.toWorkout() = Workout(
-            kind, startMs, elapsedMs(System.currentTimeMillis()), calories, averageHeartRate, maxHeartRate,
+            kind, startMs,
+            // Without a checkpoint it was picked up from a draft, and ended some time ago
+            if (checkpointMs > 0) System.currentTimeMillis() else startMs + activeMs,
+            elapsedMs(System.currentTimeMillis()), calories, averageHeartRate, maxHeartRate,
             zoneMs, load, reps
         )
     }
@@ -275,6 +278,7 @@ class WorkoutService : Service() {
         val workout = _state.value.toWorkout()
         if (workout.durationMs >= MIN_WORKOUT_MS) {
             store.add(workout)
+            runCatching { store.queueForPhone(this) }.onFailure { Log.w(TAG, "Not in line for the iPhone yet", it) }
             finished.value = workout
         }
         if (workout.kind.hasSets) RestTimer.cancel(this)

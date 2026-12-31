@@ -127,7 +127,7 @@ class WorkoutActivity : ComponentActivity() {
         val load = store.workouts()
             .filter { Instant.ofEpochMilli(it.startMs).atZone(ZoneId.systemDefault()).toLocalDate() == day }
             .sumOf { it.load }
-        return Today(store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(load))
+        return Today(store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(load), store.recoveryToday())
     }
 
     @Composable

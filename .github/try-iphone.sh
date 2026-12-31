@@ -28,13 +28,18 @@ open_with() { # name, seconds, arguments
 }
 open_with 01-welcome 25
 open_with 02-searching 8 -screen searching
-# From here on with made-up readings
+# From here on with made-up readings, first only two days of them
+open_with 03-first-days-sample 15 -demo 1 -days 2
 open_with 03-today-sample 15 -demo 1
 open_with 04-heart-sample 8 -demo 1 -screen heart
 open_with 05-sleep-sample 8 -demo 1 -screen sleep
 open_with 06-watch-sample 8 -demo 1 -screen watch
+open_with 10-recovery-sample 8 -demo 1 -screen recovery
+open_with 11-workouts-sample 8 -demo 1 -screen workouts
+open_with 12-workout-sample 8 -demo 1 -screen workout
 xcrun simctl ui "$DEVICE" appearance dark
 open_with 07-today-dark-sample 8 -demo 1
 open_with 08-watch-dark-sample 8 -demo 1 -screen watch
 open_with 09-heart-dark-sample 8 -demo 1 -screen heart
+open_with 13-workouts-dark-sample 8 -demo 1 -screen workouts
 xcrun simctl spawn "$DEVICE" launchctl list | grep $APP

@@ -7,9 +7,18 @@ enum LinkProtocol {
     static let control = "521b7443-b550-4dd7-849e-a08623dd0302"
     static let data = "521b7443-b550-4dd7-849e-a08623dd0303"
 
+    /// The highest record type this app knows. The watch keeps newer ones until an app asks that does.
+    static let highestType = WorkoutPart.Field.set.rawValue
+
     static func pull(maxFrame: Int) -> Data {
         let size = UInt16(clamping: min(maxFrame, 512))
-        return Data([0x01, UInt8(size & 0xFF), UInt8(size >> 8)])
+        return Data([0x01, UInt8(size & 0xFF), UInt8(size >> 8), highestType])
+    }
+
+    /// The recovery for a day, counted from 1970, for the watch to show.
+    static func score(percent: Int, day: Int) -> Data {
+        let d = UInt32(clamping: day)
+        return Data([0x03, UInt8(clamping: percent)] + (0..<4).map { UInt8(truncatingIfNeeded: d >> (8 * UInt32($0))) })
     }
 
     static func ack(batch: UInt8, count: Int) -> Data {
@@ -23,9 +32,6 @@ struct Reading: Equatable {
         case heartRate = 1, steps, distance, floors, sleep
     }
 
-    /// Bytes per reading on the wire: kind u8, start and end i64 in milliseconds, value f32.
-    static let size = 21
-
     var kind: Kind
     var startMs: Int64
     var endMs: Int64
@@ -35,10 +41,18 @@ struct Reading: Equatable {
     var end: Date { Date(timeIntervalSince1970: Double(endMs) / 1000) }
 }
 
-extension Reading {
-    /// Nil for a kind this version doesn't know, or a reading that makes no sense.
+/// One record as the watch sends it: a reading, or a part of a workout.
+struct Record {
+    /// Bytes on the wire: type u8, start and end i64 in milliseconds, value f32.
+    static let size = 21
+
+    let type: UInt8
+    let startMs, endMs: Int64
+    let value: Double
+
+    /// Nil for a record that makes no sense.
     init?(bytes b: ArraySlice<UInt8>) {
-        guard b.count == Reading.size, let kind = Kind(rawValue: b[b.startIndex]) else { return nil }
+        guard b.count == Record.size else { return nil }
         func little(_ offset: Int, _ count: Int) -> UInt64 {
             (0..<count).reduce(0) { $0 | UInt64(b[b.startIndex + offset + $1]) << (8 * UInt64($1)) }
         }
@@ -46,7 +60,18 @@ extension Reading {
         let end = Int64(bitPattern: little(9, 8))
         let value = Double(Float(bitPattern: UInt32(little(17, 4))))
         guard end >= start, start > 0, value.isFinite, value > 0 else { return nil }
-        self.init(kind: kind, startMs: start, endMs: end, value: value)
+        type = b[b.startIndex]
+        startMs = start
+        endMs = end
+        self.value = value
+    }
+}
+
+extension Reading {
+    /// Nil for another kind of record.
+    init?(_ r: Record) {
+        guard let kind = Kind(rawValue: r.type) else { return nil }
+        self.init(kind: kind, startMs: r.startMs, endMs: r.endMs, value: r.value)
     }
 }
 
@@ -54,7 +79,7 @@ extension Reading {
 struct FrameAssembler {
     enum Event: Equatable {
         /// `count` is what the watch sent, which is what it wants acknowledged.
-        case batch(id: UInt8, count: Int, readings: [Reading])
+        case batch(id: UInt8, count: Int, readings: [Reading], parts: [WorkoutPart])
         case empty
         case hint
         /// Something went missing: ask again.
@@ -85,11 +110,12 @@ struct FrameAssembler {
             guard f.count >= 8 else { return .damaged }
             let count = Int(f[2]) | Int(f[3]) << 8
             let crc = UInt32(f[4]) | UInt32(f[5]) << 8 | UInt32(f[6]) << 16 | UInt32(f[7]) << 24
-            guard batch == f[1], bytes.count == count * Reading.size, CRC32.of(bytes) == crc else { return .damaged }
-            let readings = stride(from: 0, to: bytes.count, by: Reading.size).compactMap {
-                Reading(bytes: bytes[$0..<($0 + Reading.size)])
+            guard batch == f[1], bytes.count == count * Record.size, CRC32.of(bytes) == crc else { return .damaged }
+            let records = stride(from: 0, to: bytes.count, by: Record.size).compactMap {
+                Record(bytes: bytes[$0..<($0 + Record.size)])
             }
-            return .batch(id: f[1], count: count, readings: readings)
+            return .batch(id: f[1], count: count, readings: records.compactMap { Reading($0) },
+                          parts: records.compactMap { WorkoutPart($0) })
         case 0x12:
             reset()
             return .empty

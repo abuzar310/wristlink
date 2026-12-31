@@ -35,6 +35,7 @@ import com.abuzar.wristlink.notification.CallNotificationHandler
 import com.abuzar.wristlink.notification.NotificationActionReceiver
 import com.abuzar.wristlink.notification.NotificationRenderer
 import com.abuzar.wristlink.settings.SettingsManager
+import com.abuzar.wristlink.workout.WorkoutStore
 import com.abuzar.wristlink.tile.ConnectionTileService
 import com.abuzar.wristlink.tile.MediaTileService
 import kotlinx.coroutines.CoroutineScope
@@ -418,6 +419,7 @@ class WristLinkService : Service() {
     private fun updateHealthRecording() {
         serviceScope.launch(Dispatchers.IO) {
             try {
+                WorkoutStore(this@WristLinkService).queueForPhone(this@WristLinkService)
                 if (settingsManager?.healthSync?.value == true && HealthRecorder.hasAnyPermission(this@WristLinkService)) {
                     HealthRecorder.start(this@WristLinkService)
                 } else {

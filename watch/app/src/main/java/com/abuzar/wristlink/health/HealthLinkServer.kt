@@ -13,6 +13,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +58,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private var batch: Byte = 0
     private var outstanding: List<HealthDb.Pending> = emptyList()
     private var maxFrame = 0
+    private var highestType = HealthRecord.TYPE_SLEEP
     private var lastHintAt = 0L
 
     private val _appConnected = MutableStateFlow(false)
@@ -140,7 +142,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     }
 
     private fun sendNextBatch() {
-        val waiting = db.oldest(BATCH)
+        val waiting = db.oldest(BATCH, highestType)
         outstanding = waiting
         batch++
         if (waiting.isEmpty()) {
@@ -177,12 +179,18 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
         when {
             command.size >= 3 && command[0] == HealthLinkProtocol.PULL -> {
                 maxFrame = u16(1)
+                highestType = if (command.size >= 4) command[3] else HealthRecord.TYPE_SLEEP
                 sendNextBatch()
             }
             command.size >= 4 && command[0] == HealthLinkProtocol.ACK -> {
                 if (command[1] == batch && u16(2) == outstanding.size) db.delete(outstanding)
                 outstanding = emptyList()
                 sendNextBatch()
+            }
+            command.size >= 6 && command[0] == HealthLinkProtocol.SCORE -> {
+                val percent = command[1].toInt() and 0xFF
+                val day = u16(2) or (u16(4) shl 16)
+                if (percent in 1..100) WorkoutStore(context).setRecovery(day.toLong(), percent)
             }
         }
     }

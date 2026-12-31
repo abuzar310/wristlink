@@ -3,5 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mktemp -d)"
-swiftc -parse-as-library -o "$OUT/checks" WristLink/Protocol.swift WristLink/ReadingStore.swift Checks/ProtocolChecks.swift
+swiftc -parse-as-library -o "$OUT/checks" WristLink/Protocol.swift WristLink/Workout.swift WristLink/Recovery.swift \
+  WristLink/ReadingStore.swift Checks/ProtocolChecks.swift
 "$OUT/checks"

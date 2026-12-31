@@ -11,13 +11,15 @@ struct TodayView: View {
     @AppStorage("goalDistance") private var goalDistance = 5.0
     @AppStorage("goalSleep") private var goalSleep = 8.0
 
-    @State private var path: [Metric] = []
+    private enum Page: Hashable { case recovery }
+    @State private var path = NavigationPath()
 
     init(openWatch: @escaping () -> Void) {
         self.openWatch = openWatch
         #if DEBUG
-        if Demo.screen == "heart" { _path = State(initialValue: [.heartRate]) }
-        if Demo.screen == "sleep" { _path = State(initialValue: [.sleep]) }
+        if Demo.screen == "heart" { _path = State(initialValue: NavigationPath([Metric.heartRate])) }
+        if Demo.screen == "sleep" { _path = State(initialValue: NavigationPath([Metric.sleep])) }
+        if Demo.screen == "recovery" { _path = State(initialValue: NavigationPath([Page.recovery])) }
         #endif
     }
 
@@ -32,6 +34,9 @@ struct TodayView: View {
                     if today.isEmpty {
                         empty
                     } else {
+                        if let recovery = Recovery.history(days: 1, store: .shared).last {
+                            NavigationLink(value: Page.recovery) { RecoveryCard(recovery: recovery) }
+                        }
                         goals(today)
                         NavigationLink(value: Metric.heartRate) { HeartCard(today: today) }
                         HStack(spacing: 14) {
@@ -47,6 +52,7 @@ struct TodayView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Today")
             .navigationDestination(for: Metric.self) { MetricView(metric: $0) }
+            .navigationDestination(for: Page.self) { _ in RecoveryView() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: openWatch) {
@@ -181,7 +187,7 @@ struct CardHeader<Trailing: View>: View {
     }
 }
 
-private struct Chevron: View {
+struct Chevron: View {
     var text: String?
 
     var body: some View {

@@ -27,6 +27,21 @@ data class HealthRecord(
         const val TYPE_FLOORS: Byte = 4
         const val TYPE_SLEEP: Byte = 5
 
+        /*
+         * A workout is sent as several records with the same end, one for each thing known about it
+         * (Workout.records() here, Workout.swift in the iPhone app). Nothing is sent for a zero.
+         */
+        const val TYPE_WORKOUT: Byte = 32
+        const val TYPE_WORKOUT_SECONDS: Byte = 33
+        const val TYPE_WORKOUT_CALORIES: Byte = 34
+        const val TYPE_WORKOUT_AVERAGE_HEART_RATE: Byte = 35
+        const val TYPE_WORKOUT_MAX_HEART_RATE: Byte = 36
+        const val TYPE_WORKOUT_LOAD: Byte = 37
+        /** Seconds in zone 1; zones 2 to 5 follow. */
+        const val TYPE_WORKOUT_ZONE_1: Byte = 41
+        /** The reps of a set. Each set starts a millisecond after the one before, to keep their order. */
+        const val TYPE_WORKOUT_SET: Byte = 48
+
         private const val HEART_RATE_BUCKET_MS = 60_000L
         private const val AMOUNT_BUCKET_MS = 5 * 60_000L
 

@@ -46,7 +46,10 @@ class HealthDb private constructor(context: Context) :
                 })
             }
             // A phone that stays away for weeks must not fill the watch up
-            db.delete("reading", "stop < ?", arrayOf((System.currentTimeMillis() - KEEP_MS).toString()))
+            db.delete(
+                "reading", "stop < ? AND type < ${HealthRecord.TYPE_WORKOUT}",
+                arrayOf((System.currentTimeMillis() - KEEP_MS).toString())
+            )
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -54,11 +57,11 @@ class HealthDb private constructor(context: Context) :
         refreshCount()
     }
 
-    /** The oldest readings, up to [max]. */
+    /** The oldest readings, up to [max], of the types up to [highestType]. */
     @Synchronized
-    fun oldest(max: Int): List<Pending> =
+    fun oldest(max: Int, highestType: Byte): List<Pending> =
         readableDatabase.rawQuery(
-            "SELECT id, type, start, stop, value FROM reading ORDER BY id LIMIT $max", null
+            "SELECT id, type, start, stop, value FROM reading WHERE type <= $highestType ORDER BY id LIMIT $max", null
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {

@@ -10,8 +10,13 @@ import java.util.zip.CRC32
  * and the iPhone app's Protocol.swift mirrors this file.
  *
  * iPhone to watch (CONTROL):
- *   0x01 PULL [maxFrame u16]        send me what's waiting, in notifications of at most maxFrame bytes
+ *   0x01 PULL [maxFrame u16][highest u8]
+ *                                   send me what's waiting, in notifications of at most maxFrame bytes.
+ *                                   highest is the highest record type the iPhone app knows; the first
+ *                                   versions leave it out and know up to sleep. Newer types wait here,
+ *                                   because an app that doesn't know them would confirm and lose them.
  *   0x02 ACK  [batch u8][count u16] stored safely: delete them and send the next batch
+ *   0x03 SCORE [percent u8][day i32] the recovery for a day, counted from 1970
  * Watch to iPhone (DATA, notifications):
  *   0x10 RECORDS [batch u8][records, 21 bytes each]
  *   0x11 END     [batch u8][count u16][crc32 u32 over the batch's record bytes]
@@ -26,6 +31,7 @@ object HealthLinkProtocol {
 
     const val PULL: Byte = 0x01
     const val ACK: Byte = 0x02
+    const val SCORE: Byte = 0x03
 
     const val RECORDS: Byte = 0x10
     const val END: Byte = 0x11

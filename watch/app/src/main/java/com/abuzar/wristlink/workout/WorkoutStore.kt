@@ -1,6 +1,8 @@
 package com.abuzar.wristlink.workout
 
 import android.content.Context
+import com.abuzar.wristlink.health.HealthDb
+import com.abuzar.wristlink.settings.SettingsManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -22,6 +24,27 @@ class WorkoutStore(context: Context) {
     }
 
     fun add(workout: Workout) = save(KEY_WORKOUTS, (listOf(workout) + workouts()).take(KEEP))
+
+    /** Puts the workouts that haven't been yet in line for the iPhone, if the user sends it readings. */
+    fun queueForPhone(context: Context) {
+        if (!SettingsManager(context).healthSync.value) return
+        synchronized(LOCK) { queue(HealthDb.get(context)) }
+    }
+
+    private fun queue(db: HealthDb) {
+        val last = prefs.getLong(KEY_QUEUED, 0)
+        val new = workouts().filter { it.startMs > last }.sortedBy { it.startMs }
+        if (new.isEmpty()) return
+        // A workout queued twice is no problem: the iPhone keeps one of each
+        db.add(new.flatMap { it.records() })
+        prefs.edit().putLong(KEY_QUEUED, new.last().startMs).apply()
+    }
+
+    /** The iPhone works the recovery out, since it has the history. */
+    fun setRecovery(day: Long, percent: Int) = prefs.edit().putLong(KEY_RECOVERY_DAY, day).putInt(KEY_RECOVERY, percent).apply()
+
+    fun recoveryToday(): Int? =
+        if (prefs.getLong(KEY_RECOVERY_DAY, 0) == LocalDate.now().toEpochDay()) prefs.getInt(KEY_RECOVERY, 0) else null
 
     /** The workout in progress, in case Wear OS stops the app during it. */
     var draft: Workout?
@@ -48,7 +71,7 @@ class WorkoutStore(context: Context) {
         prefs.edit().putString(key, JSONArray(workouts.map(::encode)).toString()).apply()
 
     private fun encode(w: Workout) = JSONObject()
-        .put("kind", w.kind.name).put("start", w.startMs).put("duration", w.durationMs)
+        .put("kind", w.kind.name).put("start", w.startMs).put("end", w.endMs).put("duration", w.durationMs)
         .putOpt("calories", w.calories).putOpt("average", w.averageHeartRate).putOpt("max", w.maxHeartRate)
         .put("zones", JSONArray(w.zoneMs)).put("load", w.load).put("reps", JSONArray(w.reps))
 
@@ -58,6 +81,7 @@ class WorkoutStore(context: Context) {
         return Workout(
             kind = WorkoutKind.valueOf(o.getString("kind")),
             startMs = o.getLong("start"),
+            endMs = if (o.has("end")) o.getLong("end") else o.getLong("start") + o.getLong("duration"),
             durationMs = o.getLong("duration"),
             calories = if (o.has("calories")) o.getDouble("calories") else null,
             averageHeartRate = if (o.has("average")) o.getInt("average") else null,
@@ -75,7 +99,11 @@ class WorkoutStore(context: Context) {
     }
 
     private companion object {
+        val LOCK = Any()
         const val KEEP = 200
+        const val KEY_QUEUED = "queued_until"
+        const val KEY_RECOVERY = "recovery"
+        const val KEY_RECOVERY_DAY = "recovery_day"
         const val KEY_WORKOUTS = "workouts"
         const val KEY_DRAFT = "draft"
         const val KEY_DAY = "day"
