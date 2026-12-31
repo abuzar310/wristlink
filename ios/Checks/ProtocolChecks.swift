@@ -117,5 +117,12 @@ struct Checks {
         try night(-1, from: 0, to: 3, rate: 70, sleep: false)
         check(latest(tomorrow.addingTimeInterval(3 * 3600)).score == nil, "no score in the middle of the night")
         check(latest(tomorrow.addingTimeInterval(9 * 3600)).score == 10, "without sleep, the heart rate alone counts")
+        let short = try ReadingStore(path: ":memory:")
+        func at(_ hour: Double) -> Int64 { Int64((today.timeIntervalSince1970 + hour * 3600) * 1000) }
+        try short.add([Reading(kind: .sleep, startMs: at(3), endMs: at(5), value: 1), Reading(kind: .sleep, startMs: at(14), endMs: at(16), value: 1)])
+        check(Recovery.history(days: 1, store: short, now: noon, calendar: calendar)[0].hoursAsleep == 2, "a very short night still counts")
+        let nap = try ReadingStore(path: ":memory:")
+        try nap.add([Reading(kind: .sleep, startMs: at(14), endMs: at(16), value: 1)])
+        check(Recovery.history(days: 1, store: nap, now: noon, calendar: calendar)[0].hoursAsleep == nil, "a nap isn't a night")
     }
 }

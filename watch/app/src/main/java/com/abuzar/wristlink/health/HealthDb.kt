@@ -17,6 +17,17 @@ class HealthDb private constructor(context: Context) :
 
     class Pending(val id: Long, val record: HealthRecord)
 
+    /**
+     * The highest record type the iPhone app can store, as it says each time it asks. Newer ones wait
+     * here, and aren't counted in [pending].
+     */
+    @Volatile
+    var highestType: Byte = HealthRecord.TYPE_SLEEP
+        @Synchronized set(value) {
+            field = value
+            refreshCount()
+        }
+
     private val _pending = MutableStateFlow(0)
 
     /** How many readings are waiting. */
@@ -57,9 +68,9 @@ class HealthDb private constructor(context: Context) :
         refreshCount()
     }
 
-    /** The oldest readings, up to [max], of the types up to [highestType]. */
+    /** The oldest readings the iPhone app can store, up to [max]. */
     @Synchronized
-    fun oldest(max: Int, highestType: Byte): List<Pending> =
+    fun oldest(max: Int): List<Pending> =
         readableDatabase.rawQuery(
             "SELECT id, type, start, stop, value FROM reading WHERE type <= $highestType ORDER BY id LIMIT $max", null
         ).use { c ->
@@ -78,7 +89,7 @@ class HealthDb private constructor(context: Context) :
     }
 
     private fun refreshCount() {
-        _pending.value = readableDatabase.rawQuery("SELECT COUNT(*) FROM reading", null)
+        _pending.value = readableDatabase.rawQuery("SELECT COUNT(*) FROM reading WHERE type <= $highestType", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 

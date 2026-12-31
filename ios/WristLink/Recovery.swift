@@ -79,7 +79,9 @@ private struct Night {
             if let c = current, c.span.end >= day, c.asleep > longest?.asleep ?? 0 { longest = c }
         }
         let span: DateInterval
-        if let longest, longest.asleep >= 3 * 3600 {
+        // An hour is enough for sleep that began at night: a very short night should count as one
+        let small = calendar.date(byAdding: .hour, value: 5, to: day)!
+        if let longest, longest.asleep >= 3 * 3600 || (longest.asleep >= 3600 && longest.span.start < small) {
             span = longest.span
             hoursAsleep = longest.asleep / 3600
         } else {

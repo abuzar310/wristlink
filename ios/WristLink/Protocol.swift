@@ -7,7 +7,8 @@ enum LinkProtocol {
     static let control = "521b7443-b550-4dd7-849e-a08623dd0302"
     static let data = "521b7443-b550-4dd7-849e-a08623dd0303"
 
-    /// The highest record type this app knows. The watch keeps newer ones until an app asks that does.
+    /// The highest record type this app knows. The watch keeps newer ones until an app asks that does,
+    /// so a new type needs a number above every one used so far, not one of those left out in between.
     static let highestType = WorkoutPart.Field.set.rawValue
 
     static func pull(maxFrame: Int) -> Data {

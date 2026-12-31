@@ -58,7 +58,6 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private var batch: Byte = 0
     private var outstanding: List<HealthDb.Pending> = emptyList()
     private var maxFrame = 0
-    private var highestType = HealthRecord.TYPE_SLEEP
     private var lastHintAt = 0L
 
     private val _appConnected = MutableStateFlow(false)
@@ -142,7 +141,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     }
 
     private fun sendNextBatch() {
-        val waiting = db.oldest(BATCH, highestType)
+        val waiting = db.oldest(BATCH)
         outstanding = waiting
         batch++
         if (waiting.isEmpty()) {
@@ -179,7 +178,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
         when {
             command.size >= 3 && command[0] == HealthLinkProtocol.PULL -> {
                 maxFrame = u16(1)
-                highestType = if (command.size >= 4) command[3] else HealthRecord.TYPE_SLEEP
+                db.highestType = if (command.size >= 4) command[3] else HealthRecord.TYPE_SLEEP
                 sendNextBatch()
             }
             command.size >= 4 && command[0] == HealthLinkProtocol.ACK -> {
