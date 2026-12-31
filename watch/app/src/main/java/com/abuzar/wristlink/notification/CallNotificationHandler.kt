@@ -32,7 +32,7 @@ class CallNotificationHandler(
         private const val INCOMING_CALL_NOTIF_ID = 900
 
         /** How long the watch's own phone app gets to start ringing before the fallback. */
-        private const val WATCH_RING_WAIT_MS = 3000L
+        private const val WATCH_RING_WAIT_MS = 1500L
         private const val ACTIVE_CALL_NOTIF_ID = 901
     }
 
@@ -57,7 +57,11 @@ class CallNotificationHandler(
             handOverToWatchPhoneApp(event, callerName)
             return
         }
+        showCallScreen(event, callerName)
+    }
 
+    /** WristLink's own full-screen call screen. */
+    private fun showCallScreen(event: AncsNotificationEvent, callerName: String) {
         notificationRenderer.wakeScreen()
 
         val caller = Person.Builder()
@@ -94,9 +98,8 @@ class CallNotificationHandler(
 
     /**
      * "Answer calls on watch": the watch's own phone app rings and carries the audio, so
-     * WristLink shows no call screen at all (and doesn't buzz or wake the screen either).
-     * Only if that app never starts ringing — the watch isn't connected as the phone's call
-     * audio — is the call shown, as a plain notification, so it isn't missed.
+     * WristLink shows no call screen of its own. Only if that app never starts ringing — the
+     * watch isn't connected as the phone's call audio — does WristLink's call screen open.
      */
     private fun handOverToWatchPhoneApp(event: AncsNotificationEvent, callerName: String) {
         Log.i(TAG, "Incoming call from $callerName: leaving it to the watch's phone app")
@@ -104,31 +107,11 @@ class CallNotificationHandler(
         val fallback = Runnable {
             watchRingFallback = null
             if (WatchCalls.isRinging(context) || WatchCalls.isInCall(context)) return@Runnable
-            Log.i(TAG, "The watch's phone app didn't ring; showing the call as a notification")
-            showCallNotificationFallback(event, callerName)
+            Log.i(TAG, "The watch's phone app didn't ring; showing WristLink's call screen")
+            showCallScreen(event, callerName)
         }
         watchRingFallback = fallback
         mainHandler.postDelayed(fallback, WATCH_RING_WAIT_MS)
-    }
-
-    /** A plain notification (no full-screen call screen): answer on the phone, or decline. */
-    private fun showCallNotificationFallback(event: AncsNotificationEvent, callerName: String) {
-        val builder = NotificationCompat.Builder(context, NotificationChannels.CHANNEL_INCOMING_CALL)
-            .setSmallIcon(R.drawable.ic_notif_call)
-            .setContentTitle("Incoming call")
-            .setContentText(callerName)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setOngoing(true)
-            .addAction(
-                R.drawable.ic_call_accept, "Answer on phone",
-                createCallActionIntent(event.notificationUid, AncsConstants.ACTION_POSITIVE)
-            )
-            .addAction(
-                R.drawable.ic_call_decline, "Decline",
-                createCallActionIntent(event.notificationUid, AncsConstants.ACTION_NEGATIVE)
-            )
-        notificationManager.notify(INCOMING_CALL_NOTIF_ID, builder.build())
     }
 
     private fun cancelWatchRingFallback() {

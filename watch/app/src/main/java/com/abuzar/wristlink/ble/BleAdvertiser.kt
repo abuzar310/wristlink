@@ -13,6 +13,8 @@ import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
 import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
 import com.abuzar.wristlink.ancs.AncsConstants
@@ -40,6 +42,10 @@ class BleAdvertiser(private val context: Context) {
         private const val TAG = "BleAdvertiser"
         private const val DEVICE_NAME = "WristLink"
 
+        /** The short name takes a moment to apply; until then a long one doesn't fit. */
+        private const val NAME_RETRY_MS = 400L
+        private const val NAME_RETRIES = 5
+
         // Standard Bluetooth GATT service/characteristic UUIDs
         private val GAP_SERVICE_UUID = UUID.fromString("00001800-0000-1000-8000-00805f9b34fb")
         private val DEVICE_NAME_CHAR_UUID = UUID.fromString("00002A00-0000-1000-8000-00805f9b34fb")
@@ -60,6 +66,8 @@ class BleAdvertiser(private val context: Context) {
     private var advertiser: BluetoothLeAdvertiser? = null
     private var gattServer: BluetoothGattServer? = null
     private var savedOriginalName: String? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var nameRetries = 0
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
@@ -96,6 +104,12 @@ class BleAdvertiser(private val context: Context) {
         }
 
         override fun onStartFailure(errorCode: Int) {
+            if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && nameRetries < NAME_RETRIES) {
+                nameRetries++
+                Log.i(TAG, "The short name isn't applied yet, trying again ($nameRetries)")
+                handler.postDelayed({ beginAdvertising() }, NAME_RETRY_MS)
+                return
+            }
             val reason = when (errorCode) {
                 ADVERTISE_FAILED_DATA_TOO_LARGE -> "DATA_TOO_LARGE"
                 ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> "TOO_MANY_ADVERTISERS"
@@ -147,7 +161,13 @@ class BleAdvertiser(private val context: Context) {
             _state.value = State.FAILED
             return
         }
+        nameRetries = 0
+        beginAdvertising()
+    }
 
+    /** Does nothing once pairing was stopped, which clears [advertiser]. */
+    private fun beginAdvertising() {
+        val leAdvertiser = advertiser ?: return
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setConnectable(true)
@@ -174,7 +194,7 @@ class BleAdvertiser(private val context: Context) {
 
         Log.i(TAG, "Starting BLE advertising with ANCS solicitation UUID=${AncsConstants.ANCS_SERVICE_UUID}...")
         Log.i(TAG, "NOTE: If watch is connected to a companion Android phone, advertising may be suppressed by Wear OS")
-        advertiser?.startAdvertising(settings, advertiseData, scanResponse, advertiseCallback)
+        leAdvertiser.startAdvertising(settings, advertiseData, scanResponse, advertiseCallback)
     }
 
     /**

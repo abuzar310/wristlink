@@ -11,8 +11,6 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.media.VolumeProviderCompat
-import androidx.wear.ongoing.OngoingActivity
-import androidx.wear.ongoing.Status
 import com.abuzar.wristlink.R
 import com.abuzar.wristlink.WristLinkApp
 import com.abuzar.wristlink.service.WristLinkService
@@ -23,8 +21,9 @@ import kotlin.math.roundToInt
  * Mirrors the phone's now playing (from AMS) into an Android MediaSession on the watch:
  * - the watch's own media controls (and anything else that reads media sessions) show the
  *   track and control it — play/pause, skip and volume all go back to the phone;
- * - a media notification with an Ongoing Activity puts a music icon at the bottom of the
- *   watch face while something plays, which opens Music Control.
+ * - a media notification opens Music Control. It is deliberately not an Ongoing Activity too:
+ *   Galaxy watches list the media session and the Ongoing Activity separately, so the song
+ *   showed twice.
  */
 class MediaSessionBridge(private val context: Context, private val media: AmsMediaManager) {
 
@@ -139,7 +138,7 @@ class MediaSessionBridge(private val context: Context, private val media: AmsMed
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
-            // Ongoing (and on the watch face) while playing; can be swiped away when paused
+            // Ongoing while playing; can be swiped away when paused
             .setOngoing(state.isPlaying)
             .addAction(R.drawable.ic_skip_previous, "Previous", action(ACTION_PREVIOUS))
             .addAction(
@@ -153,16 +152,6 @@ class MediaSessionBridge(private val context: Context, private val media: AmsMed
                     .setMediaSession(session.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-
-        if (state.isPlaying) {
-            // The music icon at the bottom of the watch face
-            OngoingActivity.Builder(context, NOTIFICATION_ID, builder)
-                .setStaticIcon(R.drawable.ic_music_note)
-                .setTouchIntent(open)
-                .setStatus(Status.forPart(Status.TextPart(state.title)))
-                .build()
-                .apply(context)
-        }
 
         notificationManager.notify(NOTIFICATION_ID, builder.build())
     }
