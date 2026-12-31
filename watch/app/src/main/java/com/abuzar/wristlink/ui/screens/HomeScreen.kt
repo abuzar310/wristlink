@@ -1,5 +1,6 @@
 package com.abuzar.wristlink.ui.screens
 
+import android.content.Intent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,6 +18,7 @@ import com.abuzar.wristlink.ams.AmsMediaManager
 import com.abuzar.wristlink.ble.BondManager
 import com.abuzar.wristlink.ble.ConnectionStateMachine.State
 import com.abuzar.wristlink.service.WristLinkService
+import com.abuzar.wristlink.ui.WorkoutActivity
 import com.abuzar.wristlink.ui.components.CapsuleButton
 import com.abuzar.wristlink.ui.components.ListRow
 import com.abuzar.wristlink.ui.components.ScreenTitle
@@ -54,7 +56,8 @@ fun HomeScreen(
         onDisconnect = onDisconnect,
         onMedia = onNavigateToMedia,
         onHealth = onNavigateToHealth,
-        onSettings = onNavigateToSettings
+        onSettings = onNavigateToSettings,
+        onWorkout = { context.startActivity(Intent(context, WorkoutActivity::class.java)) }
     )
 }
 
@@ -70,7 +73,8 @@ fun HomeContent(
     onDisconnect: () -> Unit = {},
     onMedia: () -> Unit = {},
     onHealth: () -> Unit = {},
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    onWorkout: () -> Unit = {}
 ) {
     WatchList {
         item { ScreenTitle("WristLink") }
@@ -91,6 +95,7 @@ fun HomeContent(
                 onClick = onMedia
             )
         }
+        item { ListRow(title = "Workout", icon = R.drawable.ic_workout, tint = Sys.Green, onClick = onWorkout) }
         item { ListRow(title = "Health sync", icon = R.drawable.ic_notif_health, tint = Sys.Red, onClick = onHealth) }
         item { ListRow(title = "Settings", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onSettings) }
         if (state == State.READY) {

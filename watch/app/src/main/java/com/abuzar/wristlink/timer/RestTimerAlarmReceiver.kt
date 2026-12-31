@@ -9,6 +9,9 @@ import androidx.core.app.NotificationCompat
 import com.abuzar.wristlink.R
 import com.abuzar.wristlink.WristLinkApp
 import com.abuzar.wristlink.ui.RestTimerActivity
+import com.abuzar.wristlink.ui.WorkoutActivity
+import com.abuzar.wristlink.workout.WorkoutService
+import com.abuzar.wristlink.workout.WorkoutState
 
 /**
  * Fires when the rest is over: a strong buzz plus a notification, even if the timer
@@ -27,8 +30,10 @@ class RestTimerAlarmReceiver : BroadcastReceiver() {
         RestTimer.clearFinished(context)
         RestTimer.vibrateFinished(context)
 
+        val inWorkout = WorkoutService.state.value.phase != WorkoutState.Phase.NONE
+        val screen = if (inWorkout) WorkoutActivity::class.java else RestTimerActivity::class.java
         val openTimer = PendingIntent.getActivity(
-            context, NOTIFICATION_ID, Intent(context, RestTimerActivity::class.java),
+            context, NOTIFICATION_ID, Intent(context, screen),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, WristLinkApp.REST_TIMER_CHANNEL_ID)

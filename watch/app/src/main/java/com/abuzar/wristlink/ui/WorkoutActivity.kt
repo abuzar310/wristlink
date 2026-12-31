@@ -1,0 +1,178 @@
+package com.abuzar.wristlink.ui
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.abuzar.wristlink.health.HealthRecorder
+import com.abuzar.wristlink.timer.RestTimer
+import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
+import com.abuzar.wristlink.ui.screens.GoalsScreen
+import com.abuzar.wristlink.ui.screens.HistoryScreen
+import com.abuzar.wristlink.ui.screens.ReplaceWorkoutScreen
+import com.abuzar.wristlink.ui.screens.SetScreen
+import com.abuzar.wristlink.ui.screens.Today
+import com.abuzar.wristlink.ui.screens.WorkoutMenu
+import com.abuzar.wristlink.ui.screens.WorkoutSummary
+import com.abuzar.wristlink.ui.theme.WristLinkTheme
+import com.abuzar.wristlink.workout.Effort
+import com.abuzar.wristlink.workout.WorkoutKind
+import com.abuzar.wristlink.workout.WorkoutService
+import com.abuzar.wristlink.workout.WorkoutState
+import com.abuzar.wristlink.workout.WorkoutStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** The "Workout" launcher icon. The screen may go off during a workout: the service records on. */
+class WorkoutActivity : ComponentActivity() {
+
+    private var wanted: WorkoutKind? = null
+
+    /** Asks before it ends a workout that another app is recording. */
+    private var replacing by mutableStateOf<WorkoutKind?>(null)
+    private var denied by mutableStateOf(false)
+
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        denied = !allowed()
+        if (!denied) wanted?.let(::begin)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            WristLinkTheme {
+                val state by WorkoutService.state.collectAsState()
+                val finished by WorkoutService.finished.collectAsState()
+                val done = finished
+                val replace = replacing
+                when {
+                    state.phase != WorkoutState.Phase.NONE -> Active(state)
+                    done != null -> WorkoutSummary(done) { WorkoutService.finished.value = null }
+                    replace != null -> ReplaceWorkoutScreen(
+                        onStart = {
+                            replacing = null
+                            WorkoutService.start(this, replace)
+                        },
+                        onCancel = { replacing = null }
+                    )
+                    else -> Pages(if (denied) "Allow sensors to record a workout" else state.problem)
+                }
+            }
+        }
+    }
+
+    private fun allowed() = HealthRecorder.has(this, Manifest.permission.BODY_SENSORS) &&
+        HealthRecorder.has(this, Manifest.permission.ACTIVITY_RECOGNITION)
+
+    private fun begin(kind: WorkoutKind) {
+        wanted = kind
+        if (!allowed()) {
+            permissions.launch(HealthRecorder.PERMISSIONS)
+            return
+        }
+        lifecycleScope.launch {
+            if (WorkoutService.otherAppIsRecording(this@WorkoutActivity)) replacing = kind
+            else WorkoutService.start(this@WorkoutActivity, kind)
+        }
+    }
+
+    @Composable
+    private fun Pages(problem: String?) {
+        val nav = rememberSwipeDismissableNavController()
+        val store = remember { WorkoutStore(this) }
+        SwipeDismissableNavHost(navController = nav, startDestination = "menu") {
+            composable("menu") {
+                var resumes by remember { mutableIntStateOf(0) }
+                LifecycleResumeEffect(Unit) {
+                    resumes++
+                    onPauseOrDispose { }
+                }
+                val today = remember(resumes) { today(store) }
+                WorkoutMenu(
+                    today, problem,
+                    onStart = ::begin,
+                    onHistory = { nav.navigate("history") },
+                    onGoals = { nav.navigate("goals") }
+                )
+            }
+            composable("history") { HistoryScreen(remember { store.workouts() }) }
+            composable("goals") { GoalsScreen(store) }
+        }
+    }
+
+    private fun today(store: WorkoutStore): Today {
+        val day = LocalDate.now()
+        val load = store.workouts()
+            .filter { Instant.ofEpochMilli(it.startMs).atZone(ZoneId.systemDefault()).toLocalDate() == day }
+            .sumOf { it.load }
+        return Today(store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(load))
+    }
+
+    @Composable
+    private fun Active(state: WorkoutState) {
+        val context = LocalContext.current
+        var addingSet by remember { mutableStateOf(false) }
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var restMs by remember { mutableLongStateOf(RestTimer.remainingMs(context)) }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        // Only ticks while someone can see it
+        LaunchedEffect(Unit) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    now = System.currentTimeMillis()
+                    restMs = RestTimer.remainingMs(context)
+                    delay(1000 - now % 1000)
+                }
+            }
+        }
+        if (addingSet) {
+            SetScreen(
+                number = state.reps.size + 1,
+                firstReps = remember { WorkoutStore(context).lastReps },
+                restSeconds = remember { RestTimer.lastDurationSeconds(context) },
+                onSave = { reps ->
+                    WorkoutService.addSet(context, reps)
+                    restMs = RestTimer.remainingMs(context)
+                    addingSet = false
+                },
+                onCancel = { addingSet = false }
+            )
+        } else {
+            ActiveWorkoutScreen(
+                state = state,
+                elapsedMs = state.elapsedMs(now),
+                restMs = if (state.kind.hasSets) restMs else 0,
+                onPause = { WorkoutService.pause(context) },
+                onResume = { WorkoutService.resume(context) },
+                onEnd = { WorkoutService.end(context) },
+                onSet = { addingSet = true },
+                onSkipRest = {
+                    RestTimer.cancel(context)
+                    restMs = 0
+                }
+            )
+        }
+    }
+}

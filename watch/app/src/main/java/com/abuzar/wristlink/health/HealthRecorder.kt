@@ -14,14 +14,16 @@ import androidx.health.services.client.data.IntervalDataPoint
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
+import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.guava.await
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Asks Wear OS to pass on the readings it takes anyway (heart rate, steps, distance, floors,
  * asleep or awake), so this costs almost no extra battery. Adapted from Tandem (MIT).
  *
- * Calories are left out on purpose: Wear OS reports the total including the body's resting
+ * Calories stay on the watch on purpose: Wear OS reports the total including the body's resting
  * burn, which would inflate the Move ring in Apple Health.
  */
 object HealthRecorder {
@@ -51,6 +53,9 @@ object HealthRecorder {
                 add(DataType.STEPS)
                 add(DataType.DISTANCE)
                 add(DataType.FLOORS)
+                // Today's totals, for the goals on the watch
+                add(DataType.STEPS_DAILY)
+                add(DataType.CALORIES_DAILY)
             }
         }
         val types = wanted.intersect(capabilities.supportedDataTypesPassiveMonitoring)
@@ -106,6 +111,14 @@ class HealthListenerService : PassiveListenerService() {
             }
         }
         save(HealthRecord.compact(records))
+        saveToday(boot, dataPoints)
+    }
+
+    private fun saveToday(boot: Instant, dataPoints: DataPointContainer) {
+        val steps = dataPoints.getData(DataType.STEPS_DAILY).maxByOrNull { it.endDurationFromBoot }
+        val calories = dataPoints.getData(DataType.CALORIES_DAILY).maxByOrNull { it.endDurationFromBoot }
+        val end = (steps ?: calories)?.getEndInstant(boot) ?: return
+        WorkoutStore(this).setToday(end.atZone(ZoneId.systemDefault()).toLocalDate(), steps?.value, calories?.value)
     }
 
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {

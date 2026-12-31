@@ -59,6 +59,9 @@ class WristLinkService : Service() {
         private const val PHONE_BATTERY_NOTIFICATION_ID = 3
         private const val WAKE_LOCK_TAG = "WristLink::BleConnection"
 
+        /** Long enough to connect after a start; Bluetooth wakes the watch by itself after that. */
+        private const val WAKE_LOCK_MS = 60_000L
+
         /** Alert when the iPhone's battery drops to this level... */
         private const val PHONE_BATTERY_LOW_PERCENT = 20
         /** ...and again only after it has recovered past this (hysteresis, not spam). */
@@ -433,7 +436,7 @@ class WristLinkService : Service() {
                 PowerManager.PARTIAL_WAKE_LOCK,
                 WAKE_LOCK_TAG
             ).apply {
-                acquire(10 * 60 * 1000L)
+                acquire(WAKE_LOCK_MS)
             }
         }
     }

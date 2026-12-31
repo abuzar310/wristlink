@@ -1,0 +1,330 @@
+package com.abuzar.wristlink.workout
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.health.services.client.ExerciseUpdateCallback
+import androidx.health.services.client.HealthServices
+import androidx.health.services.client.data.Availability
+import androidx.health.services.client.data.DataPointContainer
+import androidx.health.services.client.data.DataType
+import androidx.health.services.client.data.DataTypeAvailability
+import androidx.health.services.client.data.ExerciseConfig
+import androidx.health.services.client.data.ExerciseLapSummary
+import androidx.health.services.client.data.ExerciseState
+import androidx.health.services.client.data.ExerciseTrackedStatus
+import androidx.health.services.client.data.ExerciseUpdate
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
+import com.abuzar.wristlink.R
+import com.abuzar.wristlink.timer.RestTimer
+import com.abuzar.wristlink.ui.WorkoutActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+/** The workout being recorded. */
+data class WorkoutState(
+    val phase: Phase = Phase.NONE,
+    val kind: WorkoutKind = WorkoutKind.STRENGTH,
+    val startMs: Long = 0,
+    /** Now, or null while the watch can't read it. */
+    val heartRate: Int? = null,
+    val averageHeartRate: Int? = null,
+    val maxHeartRate: Int? = null,
+    val calories: Double? = null,
+    val zoneMs: List<Long> = List(5) { 0L },
+    val load: Double = 0.0,
+    val reps: List<Int> = emptyList(),
+    /** Time without pauses up to [checkpointMs]; since then the clock runs if the workout does. */
+    val activeMs: Long = 0,
+    val checkpointMs: Long = 0,
+    /** The highest heart rate for the user's age, which the zones are shares of. */
+    val limit: Int = 195,
+    val problem: String? = null
+) {
+    enum class Phase { NONE, STARTING, ACTIVE, PAUSED }
+
+    val zone: Int get() = heartRate?.let { Effort.zone(it, limit) } ?: 0
+
+    fun elapsedMs(now: Long): Long =
+        activeMs + if (phase == Phase.ACTIVE && checkpointMs > 0) (now - checkpointMs).coerceAtLeast(0) else 0
+}
+
+/**
+ * Records a workout with Wear OS's Health Services, which reads the sensors and saves its readings
+ * up while the screen is off. It goes on with the screen off or another app open, until it's ended.
+ */
+class WorkoutService : Service() {
+
+    companion object {
+        private const val TAG = "WorkoutService"
+        private const val CHANNEL = "workout"
+        private const val NOTIFICATION_ID = 5
+        private const val ACTION_START = "start"
+        private const val ACTION_PAUSE = "pause"
+        private const val ACTION_RESUME = "resume"
+        private const val ACTION_END = "end"
+        private const val EXTRA_KIND = "kind"
+
+        /** Anything shorter was a slip of the finger and isn't kept. */
+        private const val MIN_WORKOUT_MS = 20_000L
+        private const val END_WAIT_MS = 4_000L
+
+        private val _state = MutableStateFlow(WorkoutState())
+        val state: StateFlow<WorkoutState> = _state.asStateFlow()
+
+        /** The workout that just ended, for its summary. */
+        val finished = MutableStateFlow<Workout?>(null)
+
+        fun start(context: Context, kind: WorkoutKind) {
+            if (_state.value.phase != WorkoutState.Phase.NONE) return
+            _state.value = WorkoutState(WorkoutState.Phase.STARTING, kind)
+            context.startForegroundService(intent(context, ACTION_START).putExtra(EXTRA_KIND, kind.name))
+        }
+
+        fun pause(context: Context) = send(context, ACTION_PAUSE)
+        fun resume(context: Context) = send(context, ACTION_RESUME)
+        fun end(context: Context) = send(context, ACTION_END)
+
+        /** Notes a set and starts the rest timer. */
+        fun addSet(context: Context, reps: Int) {
+            val s = _state.value
+            if (s.phase == WorkoutState.Phase.NONE) return
+            _state.value = s.copy(reps = s.reps + reps)
+            WorkoutStore(context).apply {
+                lastReps = reps
+                draft = _state.value.toWorkout()
+            }
+            RestTimer.start(context, RestTimer.lastDurationSeconds(context))
+        }
+
+        /** Another app, such as Samsung Health, is recording; starting here would end that. */
+        suspend fun otherAppIsRecording(context: Context): Boolean = runCatching {
+            HealthServices.getClient(context).exerciseClient.getCurrentExerciseInfoAsync().await()
+                .exerciseTrackedStatus == ExerciseTrackedStatus.OTHER_APP_IN_PROGRESS
+        }.getOrDefault(false)
+
+        private fun intent(context: Context, action: String) =
+            Intent(context, WorkoutService::class.java).setAction(action)
+
+        private fun send(context: Context, action: String) {
+            if (_state.value.phase != WorkoutState.Phase.NONE) context.startService(intent(context, action))
+        }
+
+        private fun WorkoutState.toWorkout() = Workout(
+            kind, startMs, elapsedMs(System.currentTimeMillis()), calories, averageHeartRate, maxHeartRate,
+            zoneMs, load, reps
+        )
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val client by lazy { HealthServices.getClient(this).exerciseClient }
+    private val store by lazy { WorkoutStore(this) }
+    private var lastReadingMs = 0L
+    private var draftSavedMs = 0L
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val kind = WorkoutKind.valueOf(intent?.getStringExtra(EXTRA_KIND) ?: WorkoutKind.OTHER.name)
+                if (goForeground(kind)) scope.launch { begin(kind) }
+            }
+            ACTION_PAUSE -> tell("pause") { client.pauseExerciseAsync().await() }
+            ACTION_RESUME -> tell("resume") { client.resumeExerciseAsync().await() }
+            ACTION_END -> scope.launch {
+                // Its last readings come first, then the update that it ended
+                runCatching { client.endExerciseAsync().await() }
+                    .onSuccess { delay(END_WAIT_MS) }
+                    .onFailure { Log.w(TAG, "Couldn't end the workout normally", it) }
+                finish() // Does nothing if that update came
+            }
+            null -> scope.launch { pickUp() }
+        }
+        return START_STICKY
+    }
+
+    private fun tell(what: String, block: suspend () -> Unit) {
+        scope.launch { runCatching { block() }.onFailure { Log.w(TAG, "Couldn't $what the workout", it) } }
+    }
+
+    private suspend fun begin(kind: WorkoutKind) {
+        try {
+            val capabilities = client.getCapabilitiesAsync().await()
+            val type = kind.exercise.takeIf { it in capabilities.supportedExerciseTypes } ?: WorkoutKind.OTHER.exercise
+            val wanted = setOf<DataType<*, *>>(
+                DataType.HEART_RATE_BPM, DataType.HEART_RATE_BPM_STATS, DataType.CALORIES_TOTAL
+            )
+            val types = wanted.intersect(capabilities.getExerciseTypeCapabilities(type).supportedDataTypes)
+            _state.value = WorkoutState(
+                WorkoutState.Phase.STARTING, kind, System.currentTimeMillis(), limit = Effort.maxHeartRate(store.age)
+            )
+            client.setUpdateCallback(callback)
+            client.startExerciseAsync(
+                ExerciseConfig(type, types, isAutoPauseAndResumeEnabled = false, isGpsEnabled = false)
+            ).await()
+            Log.i(TAG, "Recording ${type.name} with ${types.map { it.name }}")
+            store.draft = _state.value.toWorkout()
+        } catch (e: Exception) {
+            Log.e(TAG, "Couldn't start the workout", e)
+            stop("The watch couldn't start the workout")
+        }
+    }
+
+    /** Wear OS stopped the app during a workout and has started it again. */
+    private suspend fun pickUp() {
+        val draft = store.draft
+        if (draft == null || !goForeground(draft.kind)) {
+            stopSelf()
+            return
+        }
+        _state.value = WorkoutState(
+            WorkoutState.Phase.STARTING, draft.kind, draft.startMs, null, draft.averageHeartRate, draft.maxHeartRate,
+            draft.calories, draft.zoneMs, draft.load, draft.reps, draft.durationMs,
+            limit = Effort.maxHeartRate(store.age)
+        )
+        val ours = runCatching { client.getCurrentExerciseInfoAsync().await().exerciseTrackedStatus }.getOrNull() ==
+            ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS
+        if (ours) client.setUpdateCallback(callback) else finish()
+    }
+
+    private val callback = object : ExerciseUpdateCallback {
+        override fun onRegistered() = Unit
+
+        override fun onRegistrationFailed(throwable: Throwable) {
+            Log.e(TAG, "Wear OS sends no workout updates", throwable)
+        }
+
+        override fun onExerciseUpdateReceived(update: ExerciseUpdate) {
+            if (_state.value.phase == WorkoutState.Phase.NONE) return
+            addReadings(update.latestMetrics)
+            val now = update.exerciseStateInfo.state
+            update.activeDurationCheckpoint?.let {
+                _state.value = _state.value.copy(
+                    activeMs = it.activeDuration.toMillis(), checkpointMs = it.time.toEpochMilli()
+                )
+            }
+            when {
+                now.isEnded -> {
+                    Log.i(TAG, "Ended, reason ${update.exerciseStateInfo.endReason}")
+                    finish()
+                    return
+                }
+                now.isPaused -> _state.value = _state.value.copy(phase = WorkoutState.Phase.PAUSED, heartRate = null)
+                now == ExerciseState.ACTIVE ->
+                    _state.value = _state.value.copy(phase = WorkoutState.Phase.ACTIVE)
+            }
+            val time = SystemClock.elapsedRealtime()
+            if (time - draftSavedMs > 30_000) {
+                draftSavedMs = time
+                store.draft = _state.value.toWorkout()
+            }
+        }
+
+        override fun onLapSummaryReceived(lapSummary: ExerciseLapSummary) = Unit
+
+        override fun onAvailabilityChanged(dataType: DataType<*, *>, availability: Availability) {
+            if (dataType == DataType.HEART_RATE_BPM && availability != DataTypeAvailability.AVAILABLE) {
+                _state.value = _state.value.copy(heartRate = null)
+            }
+        }
+    }
+
+    private fun addReadings(metrics: DataPointContainer) {
+        var s = _state.value
+        val boot = Instant.ofEpochMilli(System.currentTimeMillis() - SystemClock.elapsedRealtime())
+        val zones = s.zoneMs.toMutableList()
+        for (p in metrics.getData(DataType.HEART_RATE_BPM).sortedBy { it.timeDurationFromBoot }) {
+            val rate = p.value.toInt()
+            if (rate <= 0) continue
+            val at = p.getTimeInstant(boot).toEpochMilli()
+            val zone = Effort.zone(rate, s.limit)
+            if (lastReadingMs > 0 && zone > 0 && s.phase == WorkoutState.Phase.ACTIVE) {
+                val lasted = (at - lastReadingMs).coerceIn(0, Effort.MAX_GAP_MS)
+                zones[zone - 1] += lasted
+                s = s.copy(load = s.load + Effort.load(zone, lasted))
+            }
+            lastReadingMs = at
+            s = s.copy(heartRate = rate, maxHeartRate = maxOf(rate, s.maxHeartRate ?: 0))
+        }
+        metrics.getData(DataType.HEART_RATE_BPM_STATS)?.let { if (it.average > 0) s = s.copy(averageHeartRate = it.average.toInt()) }
+        metrics.getData(DataType.CALORIES_TOTAL)?.let { s = s.copy(calories = it.total) }
+        _state.value = s.copy(zoneMs = zones)
+    }
+
+    private fun finish() {
+        if (_state.value.phase == WorkoutState.Phase.NONE) return
+        val workout = _state.value.toWorkout()
+        if (workout.durationMs >= MIN_WORKOUT_MS) {
+            store.add(workout)
+            finished.value = workout
+        }
+        if (workout.kind.hasSets) RestTimer.cancel(this)
+        stop(null)
+    }
+
+    private fun stop(problem: String?) {
+        store.draft = null
+        _state.value = WorkoutState(problem = problem)
+        runCatching { client.clearUpdateCallbackAsync(callback) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun goForeground(kind: WorkoutKind): Boolean = try {
+        startForeground(NOTIFICATION_ID, notification(kind), ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "Wear OS didn't allow the workout service", e)
+        stop("The watch didn't allow the workout")
+        false
+    }
+
+    /** Also the icon on the watch face that leads back to the workout. */
+    private fun notification(kind: WorkoutKind): android.app.Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Workout", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, NOTIFICATION_ID, Intent(this, WorkoutActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_workout)
+            .setContentTitle(kind.title)
+            .setContentText("Workout in progress")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        OngoingActivity.Builder(this, NOTIFICATION_ID, builder)
+            .setStaticIcon(R.drawable.ic_workout)
+            .setTouchIntent(open)
+            .setStatus(Status.forPart(Status.TextPart(kind.title)))
+            .build()
+            .apply(this)
+        return builder.build()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+}

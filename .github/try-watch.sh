@@ -67,9 +67,17 @@ adb shell cat /sdcard/ui.xml | grep -c "Ready to Pair" || { echo "::error::The p
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
 adb shell am start -n $APP/.ui.RestTimerActivity; shot 09-timer
+# A real workout, with the virtual watch's made-up heart rate
+adb shell am start -n $APP/.ui.WorkoutActivity; shot 11-workout-menu
+tap_text "Strength"; shot 11-workout-running 25
+adb shell dumpsys activity services $APP | grep -A12 WorkoutService | grep -q isForeground=true || { echo "::error::The workout isn't recording"; FAILED=1; }
+tap_text "Set done"; shot 11-workout-set
+tap_text "Save, rest 1:30"; shot 11-workout-rest
+tap_text "Pause"; shot 11-workout-paused 4
+tap_text "End workout"; shot 11-workout-summary 7
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in welcome home music call talking camera timer connecting paired; do
+for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-set workout-summary workout-history; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done
@@ -78,7 +86,7 @@ SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isF
 echo "$SERVICES"
 [[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }
 adb logcat -d > shots/log.txt
-grep -E "HealthRecorder|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
+grep -E "WorkoutService|HealthRecorder|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
 if grep -q "FATAL EXCEPTION" shots/log.txt && grep -A3 "FATAL EXCEPTION" shots/log.txt | grep -q $APP; then
   echo "::error::The app crashed"; grep -A30 "FATAL EXCEPTION" shots/log.txt | head -60; exit 1
 fi

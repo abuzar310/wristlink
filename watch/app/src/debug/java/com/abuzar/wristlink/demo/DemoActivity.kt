@@ -20,7 +20,16 @@ import com.abuzar.wristlink.ui.screens.HomeContent
 import com.abuzar.wristlink.ui.screens.NowPlayingContent
 import com.abuzar.wristlink.ui.screens.OnboardingScreen
 import com.abuzar.wristlink.ui.screens.PairingContent
+import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
+import com.abuzar.wristlink.ui.screens.HistoryScreen
+import com.abuzar.wristlink.ui.screens.SetScreen
+import com.abuzar.wristlink.ui.screens.Today
+import com.abuzar.wristlink.ui.screens.WorkoutMenu
+import com.abuzar.wristlink.ui.screens.WorkoutSummary
 import com.abuzar.wristlink.ui.theme.WristLinkTheme
+import com.abuzar.wristlink.workout.Workout
+import com.abuzar.wristlink.workout.WorkoutKind
+import com.abuzar.wristlink.workout.WorkoutState
 
 /** The screens that need an iPhone, with made-up content for pictures. Not in the released app. */
 class DemoActivity : ComponentActivity() {
@@ -45,6 +54,15 @@ class DemoActivity : ComponentActivity() {
                     }
                     "call" -> IncomingCallScreen("Sample Caller", {}, {})
                     "talking" -> OngoingCallScreen("Sample Caller") {}
+                    "workout-menu" -> WorkoutMenu(Today(6240, 8000, 1480, 2200, 11.4))
+                    "workout" -> ActiveWorkoutScreen(sampleWorkout, 1_934_000)
+                    "workout-rest" -> ActiveWorkoutScreen(sampleWorkout.copy(heartRate = 121), 1_990_000, restMs = 72_000)
+                    "workout-paused" -> ActiveWorkoutScreen(
+                        sampleWorkout.copy(phase = WorkoutState.Phase.PAUSED, heartRate = null), 1_990_000
+                    )
+                    "workout-set" -> SetScreen(5, 10, 90)
+                    "workout-summary" -> WorkoutSummary(sampleResult)
+                    "workout-history" -> HistoryScreen(listOf(sampleResult, sampleResult.copy(kind = WorkoutKind.TREADMILL, reps = emptyList())))
                     "camera" -> CameraRemoteContent("Open Camera on iPhone", Color.White, true, 0, 3)
                     "timer" -> RunningTimer("1:05", 0.72f)
                     "connecting" -> PairingContent(State.CONNECTING, null)
@@ -54,6 +72,15 @@ class DemoActivity : ComponentActivity() {
             }
         }
     }
+
+    private val sampleWorkout = WorkoutState(
+        WorkoutState.Phase.ACTIVE, WorkoutKind.STRENGTH, heartRate = 146, calories = 212.0, load = 96.0,
+        reps = listOf(12, 10, 10, 8)
+    )
+    private val sampleResult = Workout(
+        WorkoutKind.STRENGTH, System.currentTimeMillis(), 2_885_000, 318.0, 128, 171,
+        listOf(420_000L, 780_000L, 960_000L, 480_000L, 90_000L), 118.0, listOf(12, 10, 10, 8, 12, 10)
+    )
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
