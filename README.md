@@ -8,7 +8,7 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
   [WatchBridge](https://github.com/WasThatRudy/watchbridge).
 - **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and
   workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
-  of every exercise. It copies the readings (not the workouts or the calories) to Apple Health where the app's
+  of every exercise. It copies the readings and the workouts (not the calories) to Apple Health where the app's
   signature allows it.
 - **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, on the user's own Claude
   API key. See [What leaves the iPhone](#what-leaves-the-iphone).

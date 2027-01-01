@@ -21,8 +21,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         NSBluetoothAlwaysUsageDescription: WristLink uses Bluetooth to connect your watch and get its health readings.
-        NSHealthShareUsageDescription: WristLink only adds your watch's readings to Apple Health.
-        NSHealthUpdateUsageDescription: WristLink adds the heart rate, steps, distance, floors and sleep from your watch to Apple Health.
+        NSHealthShareUsageDescription: WristLink only adds your watch's readings and workouts to Apple Health.
+        NSHealthUpdateUsageDescription: WristLink adds the heart rate, steps, distance, floors, sleep and workouts from your watch to Apple Health.
         UIBackgroundModes: [bluetooth-central]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

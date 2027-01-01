@@ -49,6 +49,9 @@ open_with 15-calories-sample 8 -demo 1 -screen calories
 # The coach without a key, then with a made-up answer: the simulator has no key, and nothing is sent
 open_with 16-coach-sample 8 -demo 1 -screen coach
 open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer
+# Apple Health turned on before workouts could be copied: the screen and the card that ask for them
+open_with 19-health-sample 8 -demo 1 -screen health
+open_with 20-workouts-offer-sample 8 -demo 1 -screen workouts-offer
 xcrun simctl ui "$DEVICE" appearance dark
 open_with 07-today-dark-sample 8 -demo 1
 open_with 08-watch-dark-sample 8 -demo 1 -screen watch

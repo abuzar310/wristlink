@@ -15,7 +15,10 @@ struct WristLinkApp: App {
     var body: some Scene {
         WindowGroup { HomeView() }
             .onChange(of: phase) { _, now in
-                if now == .active { WatchLink.shared.refresh() }
+                guard now == .active else { return }
+                WatchLink.shared.refresh()
+                // What couldn't be saved while the iPhone was locked, and a permission changed in the Health app
+                Task { await AppleHealth.shared.saveNew() }
             }
     }
 }

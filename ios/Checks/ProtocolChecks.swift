@@ -59,6 +59,20 @@ struct Checks {
         check(w.kind == .strength && w.seconds == 1700 && w.calories == 212.5 && w.averageHeartRate == 128
               && w.maxHeartRate == nil && w.load == 25 && w.zones == [600, 0, 300, 0, 0] && w.reps == [12, 10], "the workout is whole")
 
+        // What Apple Health is given: each workout once, the oldest first
+        let dayBefore = w.startMs - 86_400_000
+        try gym.add([], parts: [
+            WorkoutPart(field: .kind, startMs: dayBefore, endMs: dayBefore + 1_200_000, value: 2),
+            WorkoutPart(field: .kind, startMs: w.endMs + 60_000, endMs: w.endMs + 60_000, value: 3),
+        ])
+        let waitingForHealth = gym.workoutsNotInAppleHealth()
+        check(waitingForHealth.map(\.kind) == [.treadmill, .strength] && waitingForHealth.last == w, "workouts wait for Apple Health, oldest first, and one without a length never goes")
+        gym.markInAppleHealth(w)
+        try gym.add([], parts: parts)
+        check(gym.workoutsNotInAppleHealth().map(\.kind) == [.treadmill], "a workout saved there isn't offered again, even when the watch sends it twice")
+        gym.markInAppleHealth(waitingForHealth[0])
+        check(gym.workoutsNotInAppleHealth().isEmpty && gym.workouts().count == 3, "and the list stays as it was")
+
         try sets()
         try dayTotals()
         effortTarget()

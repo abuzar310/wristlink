@@ -59,6 +59,7 @@ enum Demo {
         }
         try? ReadingStore.shared.add(readings, parts: parts, totals: totals)
         WatchLink.shared.pretend(.connected)
+        if screen == "health" || screen == "workouts-offer" { AppleHealth.shared.pretendOn() }
         return true
     }
 

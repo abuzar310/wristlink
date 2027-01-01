@@ -38,6 +38,7 @@ private let workoutColor = Color.orange
 /// The workouts recorded on the watch: the last week against the one before, then all of them.
 struct WorkoutsView: View {
     private var link = WatchLink.shared
+    private var health = AppleHealth.shared
     @State private var path = NavigationPath()
 
     init() {
@@ -63,6 +64,7 @@ struct WorkoutsView: View {
                             }
                         }
                     } else {
+                        if health.state == .on && health.workouts == .notAsked { HealthOffer() }
                         WeekCard(workouts: workouts)
                         let lifts = Strength.lifts(workouts)
                         if !lifts.isEmpty { StrengthCard(lifts: lifts) }
@@ -83,6 +85,19 @@ struct WorkoutsView: View {
                 case .lift(let exercise): LiftView(exercise: exercise)
                 }
             }
+        }
+    }
+}
+
+/// Apple Health was turned on before this app could copy workouts there, so it hasn't asked for them.
+private struct HealthOffer: View {
+    var body: some View {
+        Card {
+            CardHeader(title: "Apple Health", symbol: "heart.fill", color: .pink) { EmptyView() }
+            Text("Your workouts can go to Apple Health too, next to the readings.")
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Button("Allow Workouts") { Task { await AppleHealth.shared.allowWorkouts() } }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.pink)
         }
     }
 }

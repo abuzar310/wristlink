@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 import Observation
 
-/// Copies the watch's readings into Apple Health.
+/// Copies the watch's readings and workouts into Apple Health.
 ///
 /// That needs Apple's HealthKit permission inside the app's signature. The .ipa asks for it, but some
 /// sideloading tools leave it out when they sign, and then Apple Health is closed to the app. The
@@ -19,15 +19,27 @@ final class AppleHealth: @unchecked Sendable {
         case failed(String)
     }
 
+    /// Workouts have a permission of their own, and an app that had Apple Health on before it could
+    /// copy them hasn't asked for it yet.
+    enum Workouts: Equatable {
+        case notAsked
+        case on
+        case denied
+    }
+
     private(set) var state: State
+    /// Only means something while `state` is on.
+    private(set) var workouts = Workouts.notAsked
 
     private let health = HKHealthStore()
     private var saving = false
+    private var askedAgain = false
     private static let key = "appleHealthOn"
 
     private init() {
         state = UserDefaults.standard.bool(forKey: Self.key) ? .on : .off
         if Signature.allowsHealthKit == false { state = .notInSignature }
+        if state == .on { workouts = workoutsAllowed }
     }
 
     private static let quantities: [Reading.Kind: (HKQuantityType, HKUnit)] = [
@@ -47,13 +59,16 @@ final class AppleHealth: @unchecked Sendable {
             state = .failed("Apple Health isn't available on this device.")
             return
         }
+        var types = Set(Reading.Kind.allCases.map(Self.sampleType))
+        types.insert(HKObjectType.workoutType())
         do {
-            try await health.requestAuthorization(toShare: Set(Reading.Kind.allCases.map(Self.sampleType)), read: [])
+            try await health.requestAuthorization(toShare: types, read: [])
         } catch {
             state = error.localizedDescription.contains("entitlement") ? .notInSignature : .failed(error.localizedDescription)
             return
         }
-        guard !allowedKinds.isEmpty else {
+        workouts = workoutsAllowed
+        guard !allowedKinds.isEmpty || workouts == .on else {
             state = .denied
             return
         }
@@ -68,16 +83,56 @@ final class AppleHealth: @unchecked Sendable {
         state = .off
     }
 
+    /// Asks for the workouts alone, when the readings were allowed before workouts could be copied.
+    /// This brings up Apple's own sheet, so it is only for a button the user taps.
+    @MainActor
+    func allowWorkouts() async {
+        guard state == .on else { return }
+        do {
+            try await health.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
+        } catch {
+            // Nothing changed: the button stays, to try again
+            return
+        }
+        workouts = workoutsAllowed
+        await saveNew()
+    }
+
     private var allowedKinds: Set<Reading.Kind> {
         Set(Reading.Kind.allCases.filter { health.authorizationStatus(for: Self.sampleType($0)) == .sharingAuthorized })
     }
 
-    /// Saves whatever Apple Health doesn't have yet.
+    private var workoutsAllowed: Workouts {
+        switch health.authorizationStatus(for: HKObjectType.workoutType()) {
+        case .sharingAuthorized: .on
+        case .sharingDenied: .denied
+        default: .notAsked
+        }
+    }
+
+    /// Saves whatever Apple Health doesn't have yet. A call that comes while one is running makes it
+    /// look once more when it is done.
     @MainActor
     func saveNew() async {
-        guard state == .on, !saving else { return }
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
+        guard state == .on else { return }
+        if saving {
+            askedAgain = true
+            return
+        }
         saving = true
         defer { saving = false }
+        repeat {
+            askedAgain = false
+            await saveReadings()
+            await saveWorkouts()
+        } while askedAgain
+    }
+
+    @MainActor
+    private func saveReadings() async {
         let kinds = allowedKinds
         guard !kinds.isEmpty else { return }
         while true {
@@ -93,14 +148,35 @@ final class AppleHealth: @unchecked Sendable {
         }
     }
 
+    @MainActor
+    private func saveWorkouts() async {
+        // The user may have changed it in the Health app since
+        workouts = workoutsAllowed
+        guard workouts == .on else { return }
+        for workout in ReadingStore.shared.workoutsNotInAppleHealth() {
+            do {
+                try await save(workout)
+                ReadingStore.shared.markInAppleHealth(workout)
+            } catch {
+                // While the iPhone is locked nothing can be saved, so the rest would fail the same way.
+                // Any other failure is that workout's own, and must not hold up the ones after it.
+                // Either way it isn't marked, and is tried again after the next sync.
+                if (error as? HKError)?.code == .errorDatabaseInaccessible { return }
+            }
+        }
+    }
+
+    private var device: HKDevice {
+        HKDevice(name: WatchLink.shared.watchName, manufacturer: "Samsung", model: nil, hardwareVersion: nil,
+                 firmwareVersion: nil, softwareVersion: nil, localIdentifier: nil, udiDeviceIdentifier: nil)
+    }
+
     private func sample(_ r: Reading) -> HKSample {
         // Saving the same reading twice replaces it instead of counting it twice
         let metadata: [String: Any] = [
             HKMetadataKeySyncIdentifier: "wristlink-\(r.kind.rawValue)-\(r.startMs)-\(r.endMs)",
             HKMetadataKeySyncVersion: 1,
         ]
-        let device = HKDevice(name: WatchLink.shared.watchName, manufacturer: "Samsung", model: nil, hardwareVersion: nil,
-                              firmwareVersion: nil, softwareVersion: nil, localIdentifier: nil, udiDeviceIdentifier: nil)
         if let (type, unit) = Self.quantities[r.kind] {
             return HKQuantitySample(type: type, quantity: HKQuantity(unit: unit, doubleValue: r.value),
                                     start: r.start, end: r.end, device: device, metadata: metadata)
@@ -108,7 +184,63 @@ final class AppleHealth: @unchecked Sendable {
         return HKCategorySample(type: HKCategoryType(.sleepAnalysis), value: HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
                                 start: r.start, end: r.end, device: device, metadata: metadata)
     }
+
+    /// One workout, with its kind and its times. Two things are left out on purpose:
+    ///
+    /// Its calories, because the watch counts what the body burns at rest into them (Wear OS's
+    /// CALORIES_TOTAL), and Apple Health keeps resting and active calories apart.
+    ///
+    /// Its heart rate, because those readings are in Apple Health already, saved as readings. Apple
+    /// Health finds them by the workout's times.
+    private func save(_ workout: Workout) async throws {
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = workout.kind.activity
+        if workout.kind.isIndoors { configuration.locationType = .indoor }
+        var metadata: [String: Any] = [
+            // Should it be saved twice after all, Apple Health keeps one
+            HKMetadataKeySyncIdentifier: "wristlink-workout-\(workout.endMs)",
+            HKMetadataKeySyncVersion: 1,
+        ]
+        if workout.kind.isIndoors { metadata[HKMetadataKeyIndoorWorkout] = true }
+        let builder = HKWorkoutBuilder(healthStore: health, configuration: configuration, device: device)
+        do {
+            try await builder.beginCollection(at: workout.start)
+            try await builder.addMetadata(metadata)
+            try await builder.endCollection(at: workout.end)
+            // Gives no workout back while the iPhone is locked, though it is saved: only an error means it isn't
+            _ = try await builder.finishWorkout()
+        } catch {
+            builder.discardWorkout()
+            throw error
+        }
+    }
 }
+
+private extension Workout.Kind {
+    var activity: HKWorkoutActivityType {
+        switch self {
+        case .strength: .traditionalStrengthTraining
+        case .treadmill: .running
+        case .walk: .walking
+        case .bike: .cycling
+        case .hiit: .highIntensityIntervalTraining
+        case .other: .other
+        }
+    }
+
+    /// The watch's treadmill and indoor bike. A walk can be either, and the rest Apple Health doesn't ask about.
+    var isIndoors: Bool { self == .treadmill || self == .bike }
+}
+
+#if DEBUG
+extension AppleHealth {
+    /// For screenshots in the simulator: turned on earlier, and not yet asked about workouts.
+    func pretendOn() {
+        state = .on
+        workouts = .notAsked
+    }
+}
+#endif
 
 /// What the tool that signed this app put in its signature.
 enum Signature {

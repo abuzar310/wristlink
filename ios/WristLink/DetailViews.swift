@@ -8,7 +8,7 @@ struct AppleHealthView: View {
             Section {
                 switch health.state {
                 case .off:
-                    Text("Copy the watch's heart rate, steps, distance, floors and sleep into Apple Health.")
+                    Text("Copy the watch's heart rate, steps, distance, floors, sleep and workouts into Apple Health.")
                     Button("Turn on") { Task { await health.turnOn() } }
                 case .on:
                     Label("New readings go to Apple Health", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -21,6 +21,23 @@ struct AppleHealthView: View {
                 case .failed(let text):
                     Text(text)
                     Button("Try again") { Task { await health.turnOn() } }
+                }
+            }
+            if health.state == .on {
+                Section {
+                    switch health.workouts {
+                    case .on:
+                        Label("Workouts go to Apple Health", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .notAsked:
+                        Text("The workouts you record on the watch can go to Apple Health too, and show in Fitness.")
+                        Button("Allow Workouts") { Task { await health.allowWorkouts() } }
+                    case .denied:
+                        Text("Apple Health isn't taking workouts from WristLink. In the Health app, tap your picture, Apps, WristLink, and turn on Workouts.")
+                    }
+                } header: {
+                    Text("Workouts")
+                } footer: {
+                    Text("A workout goes in with its kind and its times. The heart rate of those minutes is in Apple Health already, as readings. The calories stay in WristLink: the watch counts what your body burns at rest into them, and Apple Health keeps that apart. A workout you paused shows its whole time there, pauses included.")
                 }
             }
             if health.state != .on {

@@ -54,6 +54,7 @@ final class ReadingStore: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS day_total (
           kind INTEGER NOT NULL, day INTEGER NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL,
           UNIQUE (kind, day));
+        CREATE TABLE IF NOT EXISTS workout_in_health (stop INTEGER PRIMARY KEY);
         """
 
     deinit { sqlite3_close(db) }
@@ -94,6 +95,11 @@ final class ReadingStore: @unchecked Sendable {
         queue.sync { try? run("UPDATE reading SET health = 1 WHERE rowid IN (\(ids.map(String.init).joined(separator: ",")))") }
     }
 
+    /// A workout is known by its end, which all its parts share.
+    func markInAppleHealth(_ workout: Workout) {
+        queue.sync { try? run("INSERT OR IGNORE INTO workout_in_health (stop) VALUES (?)", [.int(workout.endMs)]) }
+    }
+
     // MARK: Reading
 
     /// Oldest first.
@@ -121,6 +127,13 @@ final class ReadingStore: @unchecked Sendable {
             }
         }
         return Workout.assemble(parts)
+    }
+
+    /// The workouts Apple Health doesn't have yet, oldest first. One that ends when it starts is left
+    /// out for good: Apple Health takes no workout without a length.
+    func workoutsNotInAppleHealth() -> [Workout] {
+        let there = Set(queue.sync { rows("SELECT stop FROM workout_in_health") { sqlite3_column_int64($0, 0) } })
+        return workouts().filter { !there.contains($0.endMs) && $0.endMs > $0.startMs }.sorted { $0.startMs < $1.startMs }
     }
 
     func total(_ kind: Reading.Kind, in span: DateInterval) -> Double {

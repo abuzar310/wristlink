@@ -18,6 +18,18 @@ struct HomeView: View {
     }
 
     var body: some View {
+        #if DEBUG
+        if Demo.screen == "health" {
+            NavigationStack { AppleHealthView() }
+        } else {
+            main
+        }
+        #else
+        main
+        #endif
+    }
+
+    @ViewBuilder private var main: some View {
         if link.isSetUp {
             TabView(selection: $tab) {
                 TodayView { tab = .watch }
