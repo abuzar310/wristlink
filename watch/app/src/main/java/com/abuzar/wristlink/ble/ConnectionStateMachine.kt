@@ -335,6 +335,11 @@ class ConnectionStateMachine(
      * When iPhone connects, transitions to CONNECTING and initiates GATT client connection.
      */
     fun startAdvertisingForPairing(advertiser: BleAdvertiser) {
+        // Pairing again while a phone is still remembered: its reconnect cycle would take the
+        // watch straight back out of pairing
+        reconnectJob?.cancel()
+        reconnectJob = null
+        if (_state.value != State.IDLE) connectionManager.disconnectDevice()
         _state.value = State.ADVERTISING
         autoReconnectEnabled = true
         advertiser.onDeviceConnected = { device ->
