@@ -25,6 +25,8 @@ open_with() { # name, seconds, arguments
   xcrun simctl terminate "$DEVICE" $APP 2>/dev/null || true
   xcrun simctl launch "$DEVICE" $APP "$@" >/dev/null
   sleep "$wait"; shot "$name"
+  # A start that takes longer than the wait leaves an empty white picture, far smaller than any screen: look again
+  if [ "$(stat -f %z "../shots/$name.png")" -lt 120000 ]; then step "$name again"; sleep 12; shot "$name"; fi
 }
 open_with 01-welcome 25
 open_with 02-searching 8 -screen searching

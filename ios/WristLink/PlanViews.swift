@@ -221,13 +221,14 @@ private struct ItemRow: View {
     let item: Plan.Item
 
     var body: some View {
+        // The colours by name: inside a button, "primary" would mean the button's blue
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).foregroundStyle(.primary)
-                Text(item.text).font(.footnote).foregroundStyle(.secondary)
+                Text(item.title).foregroundStyle(Color.primary)
+                Text(item.text).font(.footnote).foregroundStyle(Color.secondary)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
