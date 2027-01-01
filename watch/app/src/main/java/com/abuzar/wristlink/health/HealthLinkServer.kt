@@ -62,10 +62,6 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private var lastHintAt = 0L
     private val planTransfer = PlanTransfer()
 
-    /** Whether the iPhone app has been told, since it connected, which plans are kept here. */
-    @Volatile
-    private var plansReported = false
-
     private val _appConnected = MutableStateFlow(false)
 
     /** The iPhone app is connected and listening. */
@@ -136,7 +132,6 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     }
 
     private fun setPhone(device: BluetoothDevice?) {
-        if (device != null) plansReported = false
         phone = device
         _appConnected.value = device != null
         if (device == null) sent.release() // Don't leave a send waiting for a phone that's gone
@@ -186,7 +181,10 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
             command.size >= 3 && command[0] == HealthLinkProtocol.PULL -> {
                 maxFrame = u16(1)
                 db.highestType = if (command.size >= 4) command[3] else HealthRecord.TYPE_SLEEP
-                if (!plansReported) plansReported = reportPlans()
+                // Every time, and first: the iPhone app takes a request answered without this for a watch
+                // app from before plans. It may start anew over a link that stayed up, so nothing here
+                // can tell when it last heard.
+                reportPlans()
                 sendNextBatch()
             }
             command.size >= 4 && command[0] == HealthLinkProtocol.ACK -> {
@@ -212,7 +210,9 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
         }
     }
 
-    private fun reportPlans(): Boolean = send(HealthLinkProtocol.plansState(WorkoutStore(context).plansCrc()))
+    private fun reportPlans() {
+        send(HealthLinkProtocol.plansState(WorkoutStore(context).plansCrc()))
+    }
 
     private val callback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {

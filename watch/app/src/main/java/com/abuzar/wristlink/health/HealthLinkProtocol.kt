@@ -31,10 +31,11 @@ import java.util.zip.CRC32
  *   0x12 EMPTY   [batch u8]         nothing (more) waiting
  *   0x13 HINT    [batch u8]         new readings are waiting
  *   0x14 PLANS_STATE [crc32 u32]    the checksum of the plans kept here, 0 for none. Said after every
- *                                   PLANS_END, and once each time the iPhone app connects, before the
- *                                   answer to its first PULL. That is how the iPhone app knows whether to
- *                                   send its plans, and that this app takes them: versions before plans
- *                                   never say it, and ignore PLANS.
+ *                                   PLANS_END, and in answer to every PULL, before its records. That is
+ *                                   how the iPhone app knows whether to send its plans, and that this app
+ *                                   takes them: versions before plans never say it, and ignore PLANS. It
+ *                                   has to come with every PULL, because the iPhone app reads a PULL
+ *                                   answered without it as an old watch app.
  */
 object HealthLinkProtocol {
     val SERVICE: UUID = UUID.fromString("521b7443-b550-4dd7-849e-a08623dd0301")
