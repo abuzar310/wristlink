@@ -84,13 +84,11 @@ TILE=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE -
 echo "$TILE"
 INDEX=$(echo "$TILE" | grep -o 'Index=\[[0-9]*\]' | grep -o '[0-9]*' | head -1 || true)
 if [ -n "$INDEX" ]; then
-  # The hook on this image can add a tile but not show it. Tiles are a swipe to the left of the watch
-  # face, and a second press of the home button would open the list of apps instead.
+  # Tiles are a slow swipe to the left of the watch face; a quick one does nothing on this image, and a
+  # second press of the home button would open the list of apps instead.
   adb shell input keyevent HOME; sleep 4
-  adb shell input touchscreen swipe 440 227 20 227 120; shot 12-today-tile 6
-  # Once more, slowly, in case the first was taken for a tap on the watch face
-  adb shell input touchscreen swipe 440 227 20 227 500; shot 12-today-tile-again 6
-  adb logcat -d | grep -E "onItemSelected|Error getting tile contents" | tail -8 || true
+  adb shell input touchscreen swipe 440 227 20 227 500; shot 12-today-tile 6
+  adb logcat -d | grep -E "Error getting tile contents" | grep wristlink && { echo "::error::A tile couldn't be drawn"; FAILED=1; } || true
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"

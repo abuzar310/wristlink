@@ -89,6 +89,14 @@ class HealthListenerService : PassiveListenerService() {
         private const val PREFS = "wristlink_sleep"
         private const val KEY_ASLEEP_SINCE = "asleep_since"
         private const val MIN_SLEEP_MS = 10 * 60_000L
+        private const val KEY_CALORIES_QUEUED = "calories_queued_at"
+
+        /**
+         * The day's calories go in line for the iPhone this often at most. They change with every
+         * reading, and each one in line is something the iPhone comes to fetch, which costs battery
+         * on both. So a day's last total can be a quarter of an hour short of midnight.
+         */
+        private const val CALORIES_EVERY_MS = 15 * 60_000L
     }
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
@@ -125,10 +133,14 @@ class HealthListenerService : PassiveListenerService() {
         WorkoutStore(this).setToday(dayOf(end), steps?.value, calories?.value)
         if (calories != null) {
             val at = calories.getEndInstant(boot)
-            val start = dayOf(at).atStartOfDay(zone).toInstant()
-            runCatching {
-                HealthDb.get(this).setDayTotal(HealthRecord.TYPE_DAY_CALORIES, start.toEpochMilli(), at.toEpochMilli(), calories.value)
-            }.onFailure { Log.e(TAG, "Couldn't save the day's calories", it) }
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (at.toEpochMilli() - prefs.getLong(KEY_CALORIES_QUEUED, 0L) !in 0L until CALORIES_EVERY_MS) {
+                val start = dayOf(at).atStartOfDay(zone).toInstant()
+                runCatching {
+                    HealthDb.get(this).setDayTotal(HealthRecord.TYPE_DAY_CALORIES, start.toEpochMilli(), at.toEpochMilli(), calories.value)
+                    prefs.edit().putLong(KEY_CALORIES_QUEUED, at.toEpochMilli()).apply()
+                }.onFailure { Log.e(TAG, "Couldn't save the day's calories", it) }
+            }
         }
         TodayTileService.requestUpdate(this)
     }

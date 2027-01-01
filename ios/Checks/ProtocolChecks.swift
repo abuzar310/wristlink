@@ -230,15 +230,19 @@ struct Checks {
         let refused = json(#"{"type": "message", "content": [], "stop_reason": "refusal", "stop_details": {"type": "refusal", "category": null, "explanation": "Not this."}, "usage": {"input_tokens": 5, "output_tokens": 0}}"#)
         check(failure(refused, 200) == .refused("Not this."), "a refusal is told as one")
         let wrongKey = json(#"{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}, "request_id": "req_1"}"#)
-        check(failure(wrongKey, 401) == .key && (try? Coach.models(from: wrongKey, status: 401)) == nil, "a key that isn't accepted")
+        check(failure(wrongKey, 401) == .key("invalid x-api-key") && (try? Coach.models(from: wrongKey, status: 401)) == nil && failure(Data(), 401) == .key(nil),
+              "a key that isn't accepted")
         let capped = json(#"{"type": "error", "error": {"type": "rate_limit_error", "message": "You have reached your API usage limits", "details": {"error_code": "enforced_spend_limit_reached"}}}"#)
         check(failure(capped, 429) == .spendLimit && failure(wrongKey, 429) == .busy && failure(Data(), 529) == .busy && failure(json("<html>"), 502) == .busy,
               "a spending limit is told apart from a busy server")
         let poor = json(#"{"type": "error", "error": {"type": "invalid_request_error", "message": "Your credit balance is too low."}}"#)
         check(failure(poor, 400) == .other("Your credit balance is too low.") && failure(json("{}"), 200) == .other("Anthropic answered with something WristLink couldn't read.")
-              && failure(wrongKey, 402) == .billing && failure(wrongKey, 403) == .notAllowed, "other errors come in Anthropic's words")
-        check(Coach.Failure.key.message.contains("sk-ant") && Coach.Failure.refused(nil).message == "Claude declined to answer that."
-              && Coach.Failure.refused("Not this.").message == "Claude declined to answer that: Not this.", "errors in plain words")
+              && failure(wrongKey, 402) == .billing("invalid x-api-key") && failure(wrongKey, 403) == .notAllowed("invalid x-api-key"),
+              "other errors come in Anthropic's words")
+        check(Coach.Failure.key(nil).message.contains("sk-ant") && Coach.Failure.key("invalid x-api-key").message.hasSuffix("Anthropic said: invalid x-api-key")
+              && Coach.Failure.notAllowed("No access to this workspace.").message.hasSuffix("Anthropic said: No access to this workspace.")
+              && Coach.Failure.refused(nil).message == "Claude declined to answer that."
+              && Coach.Failure.refused("Not this.").message == "Claude declined to answer that: Not this.", "errors in plain words, with Anthropic's own after them")
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!

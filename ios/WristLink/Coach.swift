@@ -34,10 +34,10 @@ enum Coach {
     }
 
     enum Failure: Error, Equatable {
-        /// The key wasn't accepted.
-        case key
-        case billing
-        case notAllowed
+        /// The key wasn't accepted. With this and the next two come Anthropic's own words, if it gave any.
+        case key(String?)
+        case billing(String?)
+        case notAllowed(String?)
         /// A spending limit set on the account has been reached.
         case spendLimit
         /// Too many requests, or Anthropic's servers are busy or down.
@@ -53,10 +53,10 @@ enum Coach {
 
         var message: String {
             switch self {
-            case .key:
-                "Anthropic didn't accept that key. It has to be a Claude API key from platform.claude.com, which starts with sk-ant. A Claude app subscription doesn't come with one."
-            case .billing: "Anthropic says there's a problem with the billing of this API account. Check it at platform.claude.com."
-            case .notAllowed: "This key isn't allowed to do that. Check its workspace and permissions at platform.claude.com."
+            case .key(let said):
+                Self.with(said, "Anthropic didn't accept that key. It has to be a Claude API key from platform.claude.com, which starts with sk-ant. A Claude app subscription doesn't come with one.")
+            case .billing(let said): Self.with(said, "There's a problem with the billing of this API account. Check it at platform.claude.com.")
+            case .notAllowed(let said): Self.with(said, "This key isn't allowed to do that. Check its workspace and permissions at platform.claude.com.")
             case .spendLimit: "This API account has reached its spending limit. It works again when the limit is raised or the month is over."
             case .busy: "Anthropic's servers are busy or this key has sent too much for now. Try again in a minute."
             case .refused(let why): why.map { "Claude declined to answer that: \($0)" } ?? "Claude declined to answer that."
@@ -64,6 +64,11 @@ enum Coach {
             case .noModels: "This key can't use any model right now."
             case .other(let text): text
             }
+        }
+
+        /// Anthropic's words say which of several causes it was, so they're shown after ours.
+        private static func with(_ said: String?, _ text: String) -> String {
+            said.map { "\(text) Anthropic said: \($0)" } ?? text
         }
     }
 
@@ -163,9 +168,9 @@ enum Coach {
         let code = (error?["details"] as? [String: Any])?["error_code"] as? String
         let said = error?["message"] as? String
         switch status {
-        case 401: return .key
-        case 402: return .billing
-        case 403: return .notAllowed
+        case 401: return .key(said)
+        case 402: return .billing(said)
+        case 403: return .notAllowed(said)
         case 429: return code == "enforced_spend_limit_reached" ? .spendLimit : .busy
         case 500...: return .busy
         case 200: return .other("Anthropic answered with something WristLink couldn't read.")
