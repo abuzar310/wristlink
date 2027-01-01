@@ -206,9 +206,9 @@ final class WatchLink: NSObject {
         switch event {
         case nil:
             break
-        case .batch(let id, let count, let readings, let parts):
+        case .batch(let id, let count, let readings, let parts, let totals):
             do {
-                try ReadingStore.shared.add(readings, parts: parts)
+                try ReadingStore.shared.add(readings, parts: parts, totals: totals)
             } catch {
                 // Not acknowledged, so the watch keeps them
                 return problem("The readings couldn't be saved on this iPhone")

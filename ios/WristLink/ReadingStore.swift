@@ -51,14 +51,18 @@ final class ReadingStore: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS workout_part (
           field INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
           UNIQUE (field, start, stop));
+        CREATE TABLE IF NOT EXISTS day_total (
+          kind INTEGER NOT NULL, day INTEGER NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL,
+          UNIQUE (kind, day));
         """
 
     deinit { sqlite3_close(db) }
 
     // MARK: Writing
 
-    /// Stores all of them or throws. A reading that's here already is left as it is.
-    func add(_ readings: [Reading], parts: [WorkoutPart] = []) throws {
+    /// Stores all of them or throws. A reading that's here already is left as it is, and of a day's
+    /// totals the one counted last stays.
+    func add(_ readings: [Reading], parts: [WorkoutPart] = [], totals: [DayTotal] = []) throws {
         try queue.sync {
             try run("BEGIN")
             do {
@@ -69,6 +73,13 @@ final class ReadingStore: @unchecked Sendable {
                 for p in parts {
                     try run("INSERT OR IGNORE INTO workout_part (field, start, stop, value) VALUES (?, ?, ?, ?)",
                             [.int(Int64(p.field.rawValue)), .int(p.startMs), .int(p.endMs), .real(p.value)])
+                }
+                for t in totals {
+                    try run("""
+                        INSERT INTO day_total (kind, day, at, value) VALUES (?, ?, ?, ?)
+                        ON CONFLICT (kind, day) DO UPDATE SET at = excluded.at, value = excluded.value
+                        WHERE excluded.at >= day_total.at
+                        """, [.int(Int64(t.kind.rawValue)), .int(t.dayMs), .int(t.atMs), .real(t.value)])
                 }
                 try run("COMMIT")
             } catch {
@@ -114,6 +125,22 @@ final class ReadingStore: @unchecked Sendable {
 
     func total(_ kind: Reading.Kind, in span: DateInterval) -> Double {
         readings(kind, in: span).reduce(0) { $0 + $1.value }
+    }
+
+    /// The totals of the days that start in the span, oldest first.
+    func dayTotals(_ kind: DayTotal.Kind, in span: DateInterval) -> [DayTotal] {
+        queue.sync {
+            rows("SELECT day, at, value FROM day_total WHERE kind = ? AND day >= ? AND day < ? ORDER BY day",
+                 [.int(Int64(kind.rawValue)), .int(ms(span.start)), .int(ms(span.end))]) { s in
+                DayTotal(kind: kind, dayMs: sqlite3_column_int64(s, 0), atMs: sqlite3_column_int64(s, 1), value: sqlite3_column_double(s, 2))
+            }
+        }
+    }
+
+    /// A day's total, or nil if the watch hasn't sent one. The watch's midnight may be a little off this iPhone's.
+    func dayTotal(_ kind: DayTotal.Kind, on day: Date, calendar: Calendar = .current) -> Double? {
+        let start = calendar.startOfDay(for: day)
+        return dayTotals(kind, in: DateInterval(start: start.addingTimeInterval(-3 * 3600), duration: 24 * 3600)).last?.value
     }
 
     /// What Shortcuts hasn't had yet, in finished periods only: ten-minute averages for heart rate,

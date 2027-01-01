@@ -1,20 +1,27 @@
 package com.abuzar.wristlink.ui.screens
 
 import android.text.format.DateUtils
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,8 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.abuzar.wristlink.R
@@ -43,11 +57,15 @@ import com.abuzar.wristlink.ui.components.ValueRow
 import com.abuzar.wristlink.ui.components.WatchList
 import com.abuzar.wristlink.ui.theme.Sys
 import com.abuzar.wristlink.workout.Effort
+import com.abuzar.wristlink.workout.Exercise
+import com.abuzar.wristlink.workout.Muscle
 import com.abuzar.wristlink.workout.Workout
 import com.abuzar.wristlink.workout.WorkoutKind
+import com.abuzar.wristlink.workout.WorkoutSet
 import com.abuzar.wristlink.workout.WorkoutState
 import com.abuzar.wristlink.workout.WorkoutStore
 import com.abuzar.wristlink.workout.formatDuration
+import com.abuzar.wristlink.workout.formatKg
 
 private val ZONE_COLORS = listOf(Sys.Teal, Sys.Green, Sys.Yellow, Sys.Orange, Sys.Red)
 
@@ -82,14 +100,14 @@ fun WorkoutMenu(
                 it >= 34 -> Sys.Orange to "Keep it moderate"
                 else -> Sys.Red to "Take it easy"
             }
-            item { ListRow("Recovery $it%", advice, icon = R.drawable.ic_notif_health, tint = color) }
+            item { ListRow("Recovery $it%", "$advice. ${Effort.target(it).text}.", icon = R.drawable.ic_notif_health, tint = color) }
         }
         for (kind in WorkoutKind.entries) {
             item { ListRow(kind.title, icon = R.drawable.ic_workout, tint = Sys.Green, onClick = { onStart(kind) }) }
         }
         item { ListRow("History", icon = R.drawable.ic_timer, tint = Sys.Orange, onClick = onHistory) }
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
-        item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app.") }
+        item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app, and the effort to aim for goes by it.") }
     }
 }
 
@@ -143,9 +161,17 @@ fun ActiveWorkoutScreen(
                 style = MaterialTheme.typography.caption1,
                 color = Sys.Secondary
             )
+            val target = state.target
             Text(
-                "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f".format(Effort.score(state.load)),
+                // With a target it's the whole day's effort, which is what the target is for
+                if (target == null) "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f".format(Effort.score(state.load))
+                else "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f/%d".format(state.dayEffort, target.tellAt.toInt()),
                 style = MaterialTheme.typography.caption1,
+                color = when {
+                    target == null || !state.targetReached -> Color.White
+                    target.from > 0 -> Sys.Green
+                    else -> Sys.Orange
+                },
                 modifier = Modifier.padding(top = 2.dp)
             )
             if (restMs > 0) {
@@ -157,10 +183,10 @@ fun ActiveWorkoutScreen(
                 )
             } else if (state.kind.hasSets) {
                 Text(
-                    when (state.reps.size) {
+                    when (state.sets.size) {
                         0 -> "No sets yet"
-                        1 -> "1 set · ${state.reps.sum()} reps"
-                        else -> "${state.reps.size} sets · ${state.reps.sum()} reps"
+                        1 -> "1 set · ${state.sets[0].reps} reps"
+                        else -> "${state.sets.size} sets · ${state.sets.sumOf { it.reps }} reps"
                     },
                     style = MaterialTheme.typography.caption1,
                     color = Sys.Secondary,
@@ -200,31 +226,122 @@ private fun ZoneRing(zone: Int, modifier: Modifier) {
     }
 }
 
-/** How many reps the set had. Saving it starts the rest. */
+private const val KG_STEP = 2.5
+private const val KG_JUMP = 10.0
+private const val KG_MAX = 500.0
+
+/**
+ * What the set was: the exercise on top, then its weight and its reps. Saving it starts the rest.
+ * Everything is on one screen, narrower towards the top and the bottom as the round screen is, so a
+ * set takes no scrolling. Holding a weight button moves it by 10 kg.
+ */
 @Composable
-fun SetScreen(number: Int, firstReps: Int, restSeconds: Int, onSave: (Int) -> Unit = {}, onCancel: () -> Unit = {}) {
+fun SetScreen(
+    number: Int,
+    exercise: Exercise?,
+    firstReps: Int,
+    firstKg: Double,
+    restSeconds: Int,
+    onExercise: () -> Unit = {},
+    onSave: (WorkoutSet) -> Unit = {},
+    onCancel: () -> Unit = {}
+) {
     var reps by remember { mutableIntStateOf(firstReps) }
+    // Another exercise brings the weight it was last done with
+    var kg by remember(exercise) { mutableDoubleStateOf(firstKg) }
     Column(
-        Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 22.dp),
+        Modifier.fillMaxSize().background(Color.Black).padding(top = 16.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
-        Text("Set $number", style = MaterialTheme.typography.title3, color = Sys.Secondary)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton(R.drawable.ic_remove, "One rep less", { if (reps > 1) reps-- }, 48.dp)
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$reps", style = MaterialTheme.typography.display2)
-                Text("reps", style = MaterialTheme.typography.caption2, color = Sys.Secondary)
-            }
-            RoundIconButton(R.drawable.ic_add, "One rep more", { if (reps < 100) reps++ }, 48.dp)
+        Text(
+            "${exercise?.title ?: "Pick exercise"} ›",
+            style = MaterialTheme.typography.caption1,
+            color = Sys.Green,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp).clip(CircleShape)
+                .clickable(onClickLabel = "Change exercise", role = Role.Button, onClick = onExercise)
+                .padding(horizontal = 10.dp, vertical = 3.dp)
+        )
+        StepRow(
+            value = if (kg > 0) formatKg(kg) else "Body", unit = if (kg > 0) "kg" else "weight", width = 166.dp,
+            lessLabel = "Less weight", moreLabel = "More weight",
+            onLess = { kg = (kg - KG_STEP).coerceAtLeast(0.0) }, onMore = { kg = (kg + KG_STEP).coerceAtMost(KG_MAX) },
+            onLessHold = { kg = (kg - KG_JUMP).coerceAtLeast(0.0) }, onMoreHold = { kg = (kg + KG_JUMP).coerceAtMost(KG_MAX) }
+        )
+        StepRow(
+            value = "$reps", unit = "reps · set $number", width = 196.dp,
+            lessLabel = "One rep less", moreLabel = "One rep more",
+            onLess = { if (reps > 1) reps-- }, onMore = { if (reps < 100) reps++ }
+        )
+        Box(
+            Modifier.width(150.dp).height(40.dp).clip(CircleShape).background(Sys.Green)
+                .clickable(role = Role.Button) { onSave(WorkoutSet(reps, exercise, kg)) },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Save, rest ${formatDuration(restSeconds * 1000L)}", style = MaterialTheme.typography.button, maxLines = 1)
         }
-        CapsuleButton("Save, rest ${formatDuration(restSeconds * 1000L)}", { onSave(reps) }, color = Sys.Green)
         Text(
             "Cancel",
             style = MaterialTheme.typography.button,
             color = Sys.Secondary,
-            modifier = Modifier.clip(CircleShape).clickable(onClick = onCancel).padding(horizontal = 18.dp, vertical = 6.dp)
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 18.dp, vertical = 3.dp)
         )
+    }
+}
+
+/** A value between a button for less and one for more. Holding a button takes the bigger step, if there is one. */
+@Composable
+private fun StepRow(
+    value: String,
+    unit: String,
+    width: Dp,
+    lessLabel: String,
+    moreLabel: String,
+    onLess: () -> Unit,
+    onMore: () -> Unit,
+    onLessHold: (() -> Unit)? = null,
+    onMoreHold: (() -> Unit)? = null
+) {
+    Row(Modifier.width(width), verticalAlignment = Alignment.CenterVertically) {
+        HoldButton(R.drawable.ic_remove, lessLabel, onLess, onLessHold)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = MaterialTheme.typography.title1.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            Text(unit, style = MaterialTheme.typography.caption3, color = Sys.Secondary, maxLines = 1)
+        }
+        HoldButton(R.drawable.ic_add, moreLabel, onMore, onMoreHold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HoldButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, onHold: (() -> Unit)?) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).background(Sys.Platter)
+            .combinedClickable(role = Role.Button, onLongClick = onHold, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+    }
+}
+
+/** The exercises by muscle, with the ones done lately on top. */
+@Composable
+fun ExercisePicker(recent: List<Exercise>, onPick: (Exercise) -> Unit = {}) {
+    WatchList {
+        item { ScreenTitle("Exercise") }
+        if (recent.isNotEmpty()) {
+            item { SectionLabel("Lately") }
+            for (exercise in recent) item { ListRow(exercise.title, onClick = { onPick(exercise) }) }
+        }
+        for (muscle in Muscle.entries) {
+            item { SectionLabel(muscle.title) }
+            for (exercise in Exercise.entries.filter { it.muscle == muscle }) {
+                item { ListRow(exercise.title, onClick = { onPick(exercise) }) }
+            }
+        }
     }
 }
 
@@ -255,9 +372,11 @@ fun WorkoutSummary(workout: Workout, onDone: () -> Unit = {}) {
         workout.calories?.let { item { ValueRow("Calories", "${it.toInt()} kcal") } }
         workout.averageHeartRate?.let { item { ValueRow("Average heart rate", "$it") } }
         workout.maxHeartRate?.let { item { ValueRow("Highest", "$it") } }
-        if (workout.reps.isNotEmpty()) {
-            item { ValueRow("Sets", "${workout.reps.size}") }
-            item { ValueRow("Reps", workout.reps.joinToString(", ")) }
+        if (workout.sets.isNotEmpty()) {
+            item { SectionLabel(if (workout.sets.size == 1) "1 set" else "${workout.sets.size} sets") }
+            for ((exercise, sets) in workout.setsByExercise()) {
+                item { ListRow(exercise?.title ?: "Reps", sets.joinToString(", ") { it.text }) }
+            }
         }
         if (workout.zoneMs.any { it > 0 }) {
             item { SectionLabel("Heart rate zones") }
@@ -305,7 +424,7 @@ fun HistoryScreen(workouts: List<Workout>) {
                         DateUtils.formatDateTime(context, w.startMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL),
                         formatDuration(w.durationMs),
                         w.calories?.let { "${it.toInt()} kcal" },
-                        if (w.reps.isEmpty()) null else "${w.reps.size} sets",
+                        if (w.sets.isEmpty()) null else "${w.sets.size} sets",
                         "effort %.1f".format(w.effort)
                     ).joinToString(" · ")
                 )

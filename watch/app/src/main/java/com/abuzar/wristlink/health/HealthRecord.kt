@@ -41,6 +41,20 @@ data class HealthRecord(
         const val TYPE_WORKOUT_ZONE_1: Byte = 41
         /** The reps of a set. Each set starts a millisecond after the one before, to keep their order. */
         const val TYPE_WORKOUT_SET: Byte = 48
+        /** What the set with the same start was of: the place in Exercise, counted from 1. Left out if not noted. */
+        const val TYPE_WORKOUT_SET_EXERCISE: Byte = 49
+        /** The weight of the set with the same start, in kilograms. Left out for the body's own weight. */
+        const val TYPE_WORKOUT_SET_KG: Byte = 50
+
+        /**
+         * The calories burned so far on the day that starts at the record's start, as Wear OS counts
+         * them, which includes what the body burns at rest. The watch holds one for a day at most, and
+         * the newest the iPhone app gets replaces the one it had.
+         */
+        const val TYPE_DAY_CALORIES: Byte = 51
+
+        /** The highest type in use. A new one needs a higher number; see [HealthLinkProtocol]. */
+        const val HIGHEST_TYPE: Byte = TYPE_DAY_CALORIES
 
         private const val HEART_RATE_BUCKET_MS = 60_000L
         private const val AMOUNT_BUCKET_MS = 5 * 60_000L

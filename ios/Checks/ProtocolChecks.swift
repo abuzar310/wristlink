@@ -29,14 +29,14 @@ struct Checks {
         ]
         var a = FrameAssembler()
         check(a.add(bytes(records)) == nil, "records alone are not a batch yet")
-        check(a.add(bytes(end)) == .batch(id: 7, count: 2, readings: expected, parts: []), "the watch's bytes decode")
+        check(a.add(bytes(end)) == .batch(id: 7, count: 2, readings: expected, parts: [], totals: []), "the watch's bytes decode")
         _ = a.add(bytes(records))
         check(a.add(bytes("1107020006601875")) == .damaged, "a wrong checksum is noticed")
         check(a.add(bytes(end)) == .damaged, "an end without its records is noticed")
         check(a.add(bytes("1208")) == .empty, "nothing waiting")
         check(a.add(bytes("1308")) == .hint, "new readings waiting")
-        check(LinkProtocol.pull(maxFrame: 182) == Data([1, 182, 0, 48]), "pull")
-        check(LinkProtocol.pull(maxFrame: 9000) == Data([1, 0, 2, 48]), "pull is capped at 512")
+        check(LinkProtocol.pull(maxFrame: 182) == Data([1, 182, 0, 51]), "pull")
+        check(LinkProtocol.pull(maxFrame: 9000) == Data([1, 0, 2, 51]), "pull is capped at 512")
         check(LinkProtocol.ack(batch: 7, count: 258) == Data([2, 7, 2, 1]), "ack")
 
         check(LinkProtocol.score(percent: 74, day: 20_454) == Data([3, 74, 0xE6, 0x4F, 0, 0]), "score")
@@ -45,7 +45,7 @@ struct Checks {
         let workoutBytes = "100920004668699b01000040bd83699b0100000000803f21004668699b01000040bd83699b0100000080d44422004668699b01000040bd83699b0100000080544323004668699b01000040bd83699b0100000000004325004668699b0100004"
             + "0bd83699b0100000000c84129004668699b01000040bd83699b010000000016442b004668699b01000040bd83699b0100000000964330004668699b01000040bd83699b0100000000404130014668699b01000040bd83699b01000000002041"
         _ = a.add(bytes(workoutBytes))
-        guard case .batch(9, 9, let none, let parts)? = a.add(bytes("110909003cb0db32")) else {
+        guard case .batch(9, 9, let none, let parts, _)? = a.add(bytes("110909003cb0db32")) else {
             return check(false, "a workout's bytes decode")
         }
         check(none.isEmpty && parts.count == 9, "a workout's bytes decode")
@@ -59,6 +59,9 @@ struct Checks {
         check(w.kind == .strength && w.seconds == 1700 && w.calories == 212.5 && w.averageHeartRate == 128
               && w.maxHeartRate == nil && w.load == 25 && w.zones == [600, 0, 300, 0, 0] && w.reps == [12, 10], "the workout is whole")
 
+        try sets()
+        try dayTotals()
+        effortTarget()
         try recovery()
         try file()
 
@@ -79,6 +82,85 @@ struct Checks {
         check(store.takeForShortcuts(.steps, now: later).isEmpty, "and gets it only once")
         check(store.takeForShortcuts(.heartRate, now: expected[0].start.addingTimeInterval(60)).isEmpty, "an unfinished period waits")
         print("All checks passed")
+    }
+
+    /// The same bytes as in HealthLinkTest.kt.
+    static func sets() throws {
+        let frame = "100320004668699b01000040bd83699b0100000000803f21004668699b01000040bd83699b0100000080d44430004668699b01000040bd83699b0100000000404131004668699b01000040bd83699b0100000000803f32004668699b01000040bd83699b01000000007042300146"
+            + "68699b01000040bd83699b0100000000204131014668699b01000040bd83699b0100000000803f32014668699b01000040bd83699b01000000007a4230024668699b01000040bd83699b0100000000704131024668699b01000040bd83699b01000000008040"
+        var a = FrameAssembler()
+        _ = a.add(bytes(frame))
+        guard case .batch(3, 10, _, let parts, _)? = a.add(bytes("11030a0045358663")) else {
+            return check(false, "sets with an exercise and a weight decode")
+        }
+        check(parts.count == 10, "sets with an exercise and a weight decode")
+        let named = [WorkoutSet(reps: 12, exercise: 1, kg: 60), WorkoutSet(reps: 10, exercise: 1, kg: 62.5), WorkoutSet(reps: 15, exercise: 4)]
+        // An app that knows only the reps gets those first, and the rest once it's updated
+        let gym = ReadingStore()
+        try gym.add([], parts: parts.filter { $0.field.rawValue <= WorkoutPart.Field.set.rawValue })
+        check(gym.workouts().first?.sets == [WorkoutSet(reps: 12), WorkoutSet(reps: 10), WorkoutSet(reps: 15)], "reps alone make sets")
+        try gym.add([], parts: parts)
+        let w = gym.workouts()
+        check(w.count == 1 && w[0].sets == named && w[0].reps == [12, 10, 15], "the exercise and the weight join their set")
+        check(named.map(\.text) == ["60 kg × 12", "62.5 kg × 10", "15 reps"], "sets read with their weight")
+        let groups = w[0].setsByExercise
+        check(groups.count == 2 && groups[0].exercise == 1 && groups[0].sets.count == 2 && groups[1].exercise == 4, "sets go by exercise")
+
+        // The same list, in the same order, as Exercise in the watch app (EffortTest.kt)
+        check(Exercise.titles.joined(separator: ",") == "Bench press,Incline press,Chest fly,Push-up,Dip,Pull-up,Lat pulldown,Barbell row,Seated row,Deadlift,Squat,Leg press,Lunge,Leg extension,Leg curl,Romanian deadlift,Hip thrust,Calf raise,Shoulder press,Lateral raise,Face pull,Shrug,Biceps curl,Hammer curl,Triceps pushdown,Skull crusher,Crunch,Leg raise,Other exercise"
+              && Exercise.allCases.count == Exercise.titles.count && Exercise.pushUp.rawValue == 4 && Exercise.other.rawValue == 29,
+              "the exercises are the watch's")
+        check(Exercise.title(4) == "Push-up" && Exercise.title(77) == "Exercise 77", "an exercise this app doesn't know still shows")
+
+        func workout(_ day: Int, _ sets: [WorkoutSet]) -> Workout {
+            let start = Int64(1_767_000_000_000) + Int64(day) * 86_400_000
+            return Workout(kind: .strength, startMs: start, endMs: start + 1, seconds: 1, calories: nil, averageHeartRate: nil,
+                           maxHeartRate: nil, load: 0, zones: [0, 0, 0, 0, 0], sets: sets)
+        }
+        let lifts = Strength.lifts([
+            workout(0, [WorkoutSet(reps: 12, exercise: 1, kg: 55), WorkoutSet(reps: 10, exercise: 1, kg: 60), WorkoutSet(reps: 20, exercise: 4)]),
+            workout(2, [WorkoutSet(reps: 8, exercise: 1, kg: 65), WorkoutSet(reps: 12, exercise: 1, kg: 60), WorkoutSet(reps: 9)]),
+            workout(1, [WorkoutSet(reps: 18, exercise: 4)]),
+        ])
+        check(lifts.map(\.exercise) == [1, 4], "the exercise done last comes first, and sets without a name aren't lifts")
+        let bench = lifts[0]
+        check(bench.sessions.count == 2 && bench.best.set == WorkoutSet(reps: 8, exercise: 1, kg: 65) && bench.isNewBest, "a heavier set is a new best")
+        check(bench.last.volume == 65 * 8 + 60 * 12 && bench.oneRepMax == 60 * (1 + 12.0 / 30), "volume and the one rep estimate")
+        check(lifts[1].best.set.reps == 20 && !lifts[1].isNewBest && lifts[1].oneRepMax == nil, "without a weight the reps count")
+        check(WorkoutSet(reps: 1, kg: 100).oneRepMax == 100 && WorkoutSet(reps: 30, kg: 50).oneRepMax == 70, "one rep is the weight itself, and many reps count as twelve")
+    }
+
+    /// The same bytes as in HealthLinkTest.kt.
+    static func dayTotals() throws {
+        var a = FrameAssembler()
+        _ = a.add(bytes("100433009467679b010000004668699b0100000000b944"))
+        let noon = DayTotal(kind: .calories, dayMs: 1_766_966_400_000, atMs: 1_767_000_000_000, value: 1480)
+        check(a.add(bytes("1104010016c74316")) == .batch(id: 4, count: 1, readings: [], parts: [], totals: [noon]), "a day's calories decode")
+        let store = ReadingStore()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        try store.add([], totals: [noon])
+        var evening = noon
+        evening.atMs += 6 * 3_600_000
+        evening.value = 2210
+        try store.add([], totals: [evening])
+        check(store.dayTotal(.calories, on: noon.day, calendar: calendar) == 2210, "the newest total of a day counts")
+        try store.add([], totals: [noon])
+        check(store.dayTotal(.calories, on: noon.day, calendar: calendar) == 2210, "an older one doesn't take its place")
+        check(store.dayTotal(.calories, on: noon.day.addingTimeInterval(86_400), calendar: calendar) == nil, "the next day has none yet")
+        let month = DateInterval(start: noon.day.addingTimeInterval(-86_400), duration: 3 * 86_400)
+        check(store.dayTotals(.calories, in: month) == [evening], "one total a day")
+    }
+
+    /// The same numbers as in EffortTest.kt.
+    static func effortTarget() {
+        check(EffortTarget(recovery: 67) == EffortTarget(from: 10, to: 14) && EffortTarget(recovery: 66) == EffortTarget(from: 6, to: 10)
+              && EffortTarget(recovery: 34) == EffortTarget(from: 6, to: 10) && EffortTarget(recovery: 33) == EffortTarget(from: 0, to: 6),
+              "the effort target goes by the recovery")
+        check(EffortTarget(recovery: 90).text == "Aim for effort 10 to 14" && EffortTarget(recovery: 10).text == "Keep effort under 6", "the target in words")
+        let hard = EffortTarget(recovery: 90), easy = EffortTarget(recovery: 10)
+        check(hard.verdict(3) == "Aim for effort 10 to 14 today." && hard.verdict(10) == "Target reached." && hard.verdict(14) == "That's plenty for today."
+              && easy.verdict(2) == "Keep effort under 6 today." && easy.verdict(6) == "That's enough for today.", "how the day stands against it")
     }
 
     /// The app's own folder has a space in its name too.

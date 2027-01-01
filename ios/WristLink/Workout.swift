@@ -8,6 +8,9 @@ struct WorkoutPart: Equatable {
         case zone1 = 41, zone2, zone3, zone4, zone5
         /// The reps of one set. Each starts a millisecond after the one before.
         case set = 48
+        /// What the set with the same start was of (the place in Exercise), and its weight in kilograms.
+        /// Left out when not noted, or for the body's own weight.
+        case exercise, weight
     }
 
     var field: Field
@@ -29,6 +32,51 @@ struct WorkoutPart: Equatable {
     }
 }
 
+/// In the order of Exercise in the watch app's Workout.kt, counted from 1. New ones go at the end there.
+enum Exercise: Int, CaseIterable {
+    case benchPress = 1, inclinePress, chestFly, pushUp, dip, pullUp, latPulldown, barbellRow, seatedRow, deadlift
+    case squat, legPress, lunge, legExtension, legCurl, romanianDeadlift, hipThrust, calfRaise
+    case shoulderPress, lateralRaise, facePull, shrug, bicepsCurl, hammerCurl, tricepsPushdown, skullCrusher
+    case crunch, legRaise, other
+
+    static let titles = [
+        "Bench press", "Incline press", "Chest fly", "Push-up", "Dip", "Pull-up", "Lat pulldown", "Barbell row", "Seated row",
+        "Deadlift", "Squat", "Leg press", "Lunge", "Leg extension", "Leg curl", "Romanian deadlift", "Hip thrust", "Calf raise",
+        "Shoulder press", "Lateral raise", "Face pull", "Shrug", "Biceps curl", "Hammer curl", "Triceps pushdown", "Skull crusher",
+        "Crunch", "Leg raise", "Other exercise",
+    ]
+
+    var title: String { Self.titles[rawValue - 1] }
+
+    /// A newer watch app may know exercises this app doesn't have a name for yet.
+    static func title(_ number: Int) -> String { Exercise(rawValue: number)?.title ?? "Exercise \(number)" }
+}
+
+/// One set of a strength workout.
+struct WorkoutSet: Hashable {
+    let reps: Int
+    /// The place in the watch's list of exercises, counted from 1. Nil when it wasn't noted.
+    var exercise: Int?
+    /// Nil for the body's own weight, or when it wasn't noted.
+    var kg: Double?
+
+    /// "60 kg × 12", or "12 reps" without a weight.
+    var text: String {
+        if let kg { return "\(Strength.kilograms(kg)) kg × \(reps)" }
+        return reps == 1 ? "1 rep" : "\(reps) reps"
+    }
+
+    /// Kilograms times reps: what was moved.
+    var volume: Double { (kg ?? 0) * Double(reps) }
+
+    /// What one rep could be done with, by Epley's rule of thumb. It gets unsure with many reps, so
+    /// sets of more than twelve count as twelve. Nil without a weight.
+    var oneRepMax: Double? {
+        guard let kg else { return nil }
+        return reps <= 1 ? kg : kg * (1 + Double(min(reps, 12)) / 30)
+    }
+}
+
 struct Workout: Identifiable, Hashable {
     /// In the order of WorkoutKind in the watch app.
     enum Kind: Int {
@@ -43,18 +91,40 @@ struct Workout: Identifiable, Hashable {
     let load: Double
     /// Seconds in heart rate zones 1 to 5.
     let zones: [Double]
-    let reps: [Int]
+    let sets: [WorkoutSet]
 
     var id: Int64 { endMs }
     var start: Date { Date(timeIntervalSince1970: Double(startMs) / 1000) }
     var end: Date { Date(timeIntervalSince1970: Double(endMs) / 1000) }
     var effort: Double { Effort.score(load: load) }
+    var reps: [Int] { sets.map(\.reps) }
+
+    /// The sets of each exercise, in the order they were first done. Sets without one come as nil.
+    var setsByExercise: [(exercise: Int?, sets: [WorkoutSet])] {
+        var order: [Int?] = []
+        var groups: [Int?: [WorkoutSet]] = [:]
+        for set in sets {
+            if groups[set.exercise] == nil { order.append(set.exercise) }
+            groups[set.exercise, default: []].append(set)
+        }
+        return order.map { ($0, groups[$0] ?? []) }
+    }
 
     /// Newest first. A workout whose first part hasn't come yet is left out.
     static func assemble(_ parts: [WorkoutPart]) -> [Workout] {
         Dictionary(grouping: parts, by: \.endMs).values.compactMap { group -> Workout? in
             guard let first = group.first(where: { $0.field == .kind }) else { return nil }
             func value(_ field: WorkoutPart.Field) -> Double? { group.first { $0.field == field }?.value }
+            // What belongs to one set has the same start
+            let ofSets = Dictionary(grouping: group.filter { [.set, .exercise, .weight].contains($0.field) }, by: \.startMs)
+            let sets = ofSets.keys.sorted().compactMap { start -> WorkoutSet? in
+                let about = ofSets[start] ?? []
+                guard let reps = about.first(where: { $0.field == .set }) else { return nil }
+                return WorkoutSet(
+                    reps: Int(reps.value),
+                    exercise: about.first { $0.field == .exercise }.map { Int($0.value) },
+                    kg: about.first { $0.field == .weight }?.value)
+            }
             return Workout(
                 kind: Kind(rawValue: Int(first.value)) ?? .other,
                 startMs: first.startMs,
@@ -65,7 +135,7 @@ struct Workout: Identifiable, Hashable {
                 maxHeartRate: value(.maxHeartRate),
                 load: value(.load) ?? 0,
                 zones: [.zone1, .zone2, .zone3, .zone4, .zone5].map { value($0) ?? 0 },
-                reps: group.filter { $0.field == .set }.sorted { $0.startMs < $1.startMs }.map { Int($0.value) }
+                sets: sets
             )
         }
         .sorted { $0.startMs > $1.startMs }
@@ -78,4 +148,95 @@ enum Effort {
     static let zoneNames = ["Warm up", "Fat burn", "Cardio", "Hard", "Peak"]
 
     static func score(load: Double) -> Double { max * (1 - exp(-load / 220)) }
+
+    /// The effort of all the workouts that started on a day: the loads add up, not the scores.
+    static func ofDay(_ day: Date, workouts: [Workout], calendar: Calendar = .current) -> Double {
+        score(load: workouts.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.load })
+    }
+}
+
+/// How much effort suits a day, all its workouts together. With a low recovery there is nothing to
+/// reach, only a top to stay under. A rule of thumb of our own, with the same numbers as Effort.target
+/// in the watch app. Only workouts count towards it, so it is lower than a whole day's strain on a WHOOP.
+struct EffortTarget: Equatable {
+    let from, to: Double
+
+    init(from: Double, to: Double) {
+        self.from = from
+        self.to = to
+    }
+
+    init(recovery: Int) {
+        switch recovery {
+        case 67...: self.init(from: 10, to: 14)
+        case 34...: self.init(from: 6, to: 10)
+        default: self.init(from: 0, to: 6)
+        }
+    }
+
+    var text: String { from <= 0 ? "Keep effort under \(Int(to))" : "Aim for effort \(Int(from)) to \(Int(to))" }
+
+    /// How today's effort stands against it.
+    func verdict(_ effort: Double) -> String {
+        if effort >= to { return from <= 0 ? "That's enough for today." : "That's plenty for today." }
+        if from <= 0 { return "\(text) today." }
+        return effort >= from ? "Target reached." : "\(text) today."
+    }
+}
+
+/// What the sets with a name add up to, for one exercise.
+struct Lift: Identifiable {
+    struct Session: Identifiable {
+        let start: Date
+        let sets: [WorkoutSet]
+
+        var id: Date { start }
+        /// The heaviest set, and of those with the same weight the one with the most reps.
+        var best: WorkoutSet {
+            sets.max { ($0.kg ?? 0, $0.reps) < ($1.kg ?? 0, $1.reps) } ?? sets[0]
+        }
+        var volume: Double { sets.reduce(0) { $0 + $1.volume } }
+        var oneRepMax: Double? { sets.compactMap(\.oneRepMax).max() }
+    }
+
+    /// The place in the watch's list of exercises, counted from 1.
+    let exercise: Int
+    /// One for each workout it was done in, oldest first. Never empty.
+    let sessions: [Session]
+
+    var id: Int { exercise }
+    var title: String { Exercise.title(exercise) }
+    var last: Session { sessions[sessions.count - 1] }
+    /// The best set there has been, and when.
+    var best: (set: WorkoutSet, day: Date) {
+        let session = sessions.max { ($0.best.kg ?? 0, $0.best.reps) < ($1.best.kg ?? 0, $1.best.reps) } ?? last
+        return (session.best, session.start)
+    }
+    var oneRepMax: Double? { sessions.compactMap(\.oneRepMax).max() }
+    /// The last session's best set beat every one before it.
+    var isNewBest: Bool {
+        guard sessions.count > 1 else { return false }
+        let before = sessions.dropLast().map { ($0.best.kg ?? 0, $0.best.reps) }.max { $0 < $1 }!
+        return (last.best.kg ?? 0, last.best.reps) > before
+    }
+}
+
+enum Strength {
+    /// The exercises there are sets of, the one done most recently first.
+    static func lifts(_ workouts: [Workout]) -> [Lift] {
+        var sessions: [Int: [Lift.Session]] = [:]
+        for workout in workouts.sorted(by: { $0.startMs < $1.startMs }) {
+            for (exercise, sets) in workout.setsByExercise {
+                guard let exercise else { continue }
+                sessions[exercise, default: []].append(Lift.Session(start: workout.start, sets: sets))
+            }
+        }
+        return sessions.map { Lift(exercise: $0.key, sessions: $0.value) }
+            .sorted { ($0.last.start, $1.exercise) > ($1.last.start, $0.exercise) }
+    }
+
+    /// 60.0 is "60" and 62.5 stays "62.5".
+    static func kilograms(_ kg: Double) -> String {
+        kg.rounded() == kg ? String(Int(kg)) : String(format: "%.1f", kg)
+    }
 }

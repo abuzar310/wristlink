@@ -72,12 +72,15 @@ adb shell am start -n $APP/.ui.WorkoutActivity; shot 11-workout-menu
 tap_text "Strength"; shot 11-workout-running 25
 adb shell dumpsys activity services $APP | grep -A12 WorkoutService | grep -q isForeground=true || { echo "::error::The workout isn't recording"; FAILED=1; }
 tap_text "Set done"; shot 11-workout-set
+tap_text "Pick exercise ›"; shot 11-workout-exercise
+tap_text "Bench press"; shot 11-workout-set-picked
+tap_text "More weight"; sleep 1; tap_text "More weight"
 tap_text "Save, rest 1:30"; shot 11-workout-rest
 tap_text "Pause"; shot 11-workout-paused 4
 tap_text "End workout"; shot 11-workout-summary 7
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-set workout-summary workout-history; do
+for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done

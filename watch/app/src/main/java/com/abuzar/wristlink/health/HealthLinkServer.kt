@@ -13,6 +13,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.abuzar.wristlink.tile.TodayTileService
 import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -189,7 +190,10 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
             command.size >= 6 && command[0] == HealthLinkProtocol.SCORE -> {
                 val percent = command[1].toInt() and 0xFF
                 val day = u16(2) or (u16(4) shl 16)
-                if (percent in 1..100) WorkoutStore(context).setRecovery(day.toLong(), percent)
+                if (percent in 1..100) {
+                    WorkoutStore(context).setRecovery(day.toLong(), percent)
+                    TodayTileService.requestUpdate(context)
+                }
             }
         }
     }

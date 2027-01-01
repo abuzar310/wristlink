@@ -5,7 +5,9 @@ import com.abuzar.wristlink.health.HealthDb
 import com.abuzar.wristlink.settings.SettingsManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** Finished workouts, the one in progress, today's totals and the goals. All stays on the watch. */
 class WorkoutStore(context: Context) {
@@ -17,10 +19,36 @@ class WorkoutStore(context: Context) {
     var caloriesGoal: Int by IntPref("calories_goal", 2200)
     var lastReps: Int by IntPref("last_reps", 10)
 
+    /** The exercises of the latest sets, newest first, so the next set starts where the last one was. */
+    fun recentExercises(): List<Exercise> =
+        prefs.getString(KEY_RECENT, "").orEmpty().split(',').mapNotNull { name -> Exercise.entries.find { it.name == name } }
+
+    /** The weight last used for an exercise. */
+    fun lastKg(exercise: Exercise?): Double =
+        if (exercise == null) 0.0
+        else prefs.getFloat(KEY_KG + exercise.name, if (exercise.bodyweight) 0f else DEFAULT_KG).toDouble()
+
+    /** What the next set starts from. */
+    fun noteSet(set: WorkoutSet) {
+        val edit = prefs.edit().putInt("last_reps", set.reps)
+        set.exercise?.let { exercise ->
+            val recent = (listOf(exercise) + recentExercises().filter { it != exercise }).take(RECENT)
+            edit.putString(KEY_RECENT, recent.joinToString(",") { it.name }).putFloat(KEY_KG + exercise.name, set.kg.toFloat())
+        }
+        edit.apply()
+    }
+
     /** Newest first. */
     fun workouts(): List<Workout> {
         val saved = JSONArray(prefs.getString(KEY_WORKOUTS, "[]"))
         return (0 until saved.length()).mapNotNull { i -> runCatching { decode(saved.getJSONObject(i)) }.getOrNull() }
+    }
+
+    /** The load of the workouts that started today, which is what the day's effort comes from. */
+    fun loadToday(): Double {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        return workouts().filter { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() == today }.sumOf { it.load }
     }
 
     fun add(workout: Workout) = save(KEY_WORKOUTS, (listOf(workout) + workouts()).take(KEEP))
@@ -73,11 +101,26 @@ class WorkoutStore(context: Context) {
     private fun encode(w: Workout) = JSONObject()
         .put("kind", w.kind.name).put("start", w.startMs).put("end", w.endMs).put("duration", w.durationMs)
         .putOpt("calories", w.calories).putOpt("average", w.averageHeartRate).putOpt("max", w.maxHeartRate)
-        .put("zones", JSONArray(w.zoneMs)).put("load", w.load).put("reps", JSONArray(w.reps))
+        .put("zones", JSONArray(w.zoneMs)).put("load", w.load)
+        // "reps" is what versions before 1.0.18 read, and all they wrote
+        .put("reps", JSONArray(w.sets.map { it.reps }))
+        .put("sets", JSONArray(w.sets.map { JSONObject().put("reps", it.reps).putOpt("exercise", it.exercise?.name).put("kg", it.kg) }))
+
+    private fun decodeSets(o: JSONObject): List<WorkoutSet> {
+        val sets = o.optJSONArray("sets")
+        if (sets == null) {
+            val reps = o.getJSONArray("reps")
+            return List(reps.length()) { WorkoutSet(reps.getInt(it)) }
+        }
+        return List(sets.length()) {
+            val set = sets.getJSONObject(it)
+            val name = set.optString("exercise")
+            WorkoutSet(set.getInt("reps"), Exercise.entries.find { e -> e.name == name }, set.optDouble("kg", 0.0))
+        }
+    }
 
     private fun decode(o: JSONObject): Workout {
         val zones = o.getJSONArray("zones")
-        val reps = o.getJSONArray("reps")
         return Workout(
             kind = WorkoutKind.valueOf(o.getString("kind")),
             startMs = o.getLong("start"),
@@ -88,7 +131,7 @@ class WorkoutStore(context: Context) {
             maxHeartRate = if (o.has("max")) o.getInt("max") else null,
             zoneMs = List(5) { zones.getLong(it) },
             load = o.getDouble("load"),
-            reps = List(reps.length()) { reps.getInt(it) }
+            sets = decodeSets(o)
         )
     }
 
@@ -109,5 +152,11 @@ class WorkoutStore(context: Context) {
         const val KEY_DAY = "day"
         const val KEY_STEPS = "steps"
         const val KEY_CALORIES = "calories"
+        const val KEY_RECENT = "recent_exercises"
+        const val KEY_KG = "kg_"
+        const val RECENT = 4
+
+        /** An empty barbell. */
+        const val DEFAULT_KG = 20f
     }
 }

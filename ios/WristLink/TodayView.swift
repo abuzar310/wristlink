@@ -11,7 +11,7 @@ struct TodayView: View {
     @AppStorage("goalDistance") private var goalDistance = 5.0
     @AppStorage("goalSleep") private var goalSleep = 8.0
 
-    private enum Page: Hashable { case recovery }
+    private enum Page: Hashable { case recovery, calories }
     @State private var path = NavigationPath()
 
     init(openWatch: @escaping () -> Void) {
@@ -20,6 +20,7 @@ struct TodayView: View {
         if Demo.screen == "heart" { _path = State(initialValue: NavigationPath([Metric.heartRate])) }
         if Demo.screen == "sleep" { _path = State(initialValue: NavigationPath([Metric.sleep])) }
         if Demo.screen == "recovery" { _path = State(initialValue: NavigationPath([Page.recovery])) }
+        if Demo.screen == "calories" { _path = State(initialValue: NavigationPath([Page.calories])) }
         #endif
     }
 
@@ -34,14 +35,19 @@ struct TodayView: View {
                     if today.isEmpty {
                         empty
                     } else {
-                        if let recovery = Recovery.history(days: 1, store: .shared).last {
+                        let recovery = Recovery.history(days: 1, store: .shared).last
+                        if let recovery {
                             NavigationLink(value: Page.recovery) { RecoveryCard(recovery: recovery) }
                         }
+                        EffortCard(effort: today.effort, recovery: recovery?.score)
                         goals(today)
                         NavigationLink(value: Metric.heartRate) { HeartCard(today: today) }
                         HStack(spacing: 14) {
                             NavigationLink(value: Metric.sleep) { SmallCard(metric: .sleep, value: today.sleep) }
                             NavigationLink(value: Metric.floors) { SmallCard(metric: .floors, value: today.floors) }
+                        }
+                        if let calories = today.calories {
+                            NavigationLink(value: Page.calories) { CaloriesCard(calories: calories) }
                         }
                     }
                 }
@@ -52,7 +58,12 @@ struct TodayView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Today")
             .navigationDestination(for: Metric.self) { MetricView(metric: $0) }
-            .navigationDestination(for: Page.self) { _ in RecoveryView() }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .recovery: RecoveryView()
+                case .calories: CaloriesView()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: openWatch) {
@@ -140,6 +151,10 @@ struct Today {
     let day: DateInterval
     let heart: [Reading]
     let steps, distance, floors, sleep: Double
+    /// From today's workouts, 0 to 21.
+    let effort: Double
+    /// As the watch counts them, or nil before it has sent any today.
+    let calories: Double?
 
     init() {
         let store = ReadingStore.shared
@@ -151,6 +166,8 @@ struct Today {
         steps = sum(.steps)
         distance = sum(.distance)
         floors = sum(.floors)
+        effort = Effort.ofDay(start, workouts: store.workouts())
+        calories = store.dayTotal(.calories, on: start)
         // Last night's: it may start the evening before
         sleep = store.readings(.sleep, in: DateInterval(start: start.addingTimeInterval(-12 * 3600), end: day.end))
             .filter { $0.end >= start }.reduce(0) { $0 + Metric.sleep.shown($1) }

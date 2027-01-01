@@ -9,7 +9,7 @@ enum LinkProtocol {
 
     /// The highest record type this app knows. The watch keeps newer ones until an app asks that does,
     /// so a new type needs a number above every one used so far, not one of those left out in between.
-    static let highestType = WorkoutPart.Field.set.rawValue
+    static let highestType = DayTotal.Kind.calories.rawValue
 
     static func pull(maxFrame: Int) -> Data {
         let size = UInt16(clamping: min(maxFrame, 512))
@@ -76,11 +76,36 @@ extension Reading {
     }
 }
 
+/// A day's total so far. The watch sends it again as it grows, and the newest one for a day counts.
+struct DayTotal: Equatable {
+    enum Kind: UInt8 {
+        /// As the watch counts them, which includes what the body burns at rest. Not for Apple Health.
+        case calories = 51
+    }
+
+    var kind: Kind
+    /// The day's midnight on the watch.
+    var dayMs: Int64
+    /// When the watch counted it.
+    var atMs: Int64
+    var value: Double
+
+    var day: Date { Date(timeIntervalSince1970: Double(dayMs) / 1000) }
+}
+
+extension DayTotal {
+    /// Nil for another kind of record.
+    init?(_ r: Record) {
+        guard let kind = Kind(rawValue: r.type) else { return nil }
+        self.init(kind: kind, dayMs: r.startMs, atMs: r.endMs, value: r.value)
+    }
+}
+
 /// Puts the watch's notifications back together into whole, checked batches.
 struct FrameAssembler {
     enum Event: Equatable {
         /// `count` is what the watch sent, which is what it wants acknowledged.
-        case batch(id: UInt8, count: Int, readings: [Reading], parts: [WorkoutPart])
+        case batch(id: UInt8, count: Int, readings: [Reading], parts: [WorkoutPart], totals: [DayTotal])
         case empty
         case hint
         /// Something went missing: ask again.
@@ -116,7 +141,7 @@ struct FrameAssembler {
                 Record(bytes: bytes[$0..<($0 + Record.size)])
             }
             return .batch(id: f[1], count: count, readings: records.compactMap { Reading($0) },
-                          parts: records.compactMap { WorkoutPart($0) })
+                          parts: records.compactMap { WorkoutPart($0) }, totals: records.compactMap { DayTotal($0) })
         case 0x12:
             reset()
             return .empty

@@ -14,6 +14,7 @@ import androidx.health.services.client.data.IntervalDataPoint
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
+import com.abuzar.wristlink.tile.TodayTileService
 import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.guava.await
 import java.time.Instant
@@ -23,8 +24,8 @@ import java.time.ZoneId
  * Asks Wear OS to pass on the readings it takes anyway (heart rate, steps, distance, floors,
  * asleep or awake), so this costs almost no extra battery. Adapted from Tandem (MIT).
  *
- * Calories stay on the watch on purpose: Wear OS reports the total including the body's resting
- * burn, which would inflate the Move ring in Apple Health.
+ * Calories go to the iPhone app as the day's total only, and it keeps them out of Apple Health:
+ * Wear OS counts the body's resting burn in, which would inflate the Move ring there.
  */
 object HealthRecorder {
 
@@ -118,7 +119,18 @@ class HealthListenerService : PassiveListenerService() {
         val steps = dataPoints.getData(DataType.STEPS_DAILY).maxByOrNull { it.endDurationFromBoot }
         val calories = dataPoints.getData(DataType.CALORIES_DAILY).maxByOrNull { it.endDurationFromBoot }
         val end = (steps ?: calories)?.getEndInstant(boot) ?: return
-        WorkoutStore(this).setToday(end.atZone(ZoneId.systemDefault()).toLocalDate(), steps?.value, calories?.value)
+        val zone = ZoneId.systemDefault()
+        // A total that ends on the stroke of midnight is the day before's
+        fun dayOf(at: Instant) = at.minusMillis(1).atZone(zone).toLocalDate()
+        WorkoutStore(this).setToday(dayOf(end), steps?.value, calories?.value)
+        if (calories != null) {
+            val at = calories.getEndInstant(boot)
+            val start = dayOf(at).atStartOfDay(zone).toInstant()
+            runCatching {
+                HealthDb.get(this).setDayTotal(HealthRecord.TYPE_DAY_CALORIES, start.toEpochMilli(), at.toEpochMilli(), calories.value)
+            }.onFailure { Log.e(TAG, "Couldn't save the day's calories", it) }
+        }
+        TodayTileService.requestUpdate(this)
     }
 
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {

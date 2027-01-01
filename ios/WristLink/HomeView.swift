@@ -9,7 +9,8 @@ struct HomeView: View {
 
     init() {
         #if DEBUG
-        _tab = State(initialValue: Demo.screen == "watch" ? .watch : Demo.screen?.hasPrefix("workout") == true ? .workouts : .today)
+        let gym = Demo.screen?.hasPrefix("workout") == true || Demo.screen == "strength"
+        _tab = State(initialValue: Demo.screen == "watch" ? .watch : gym ? .workouts : .today)
         #else
         _tab = State(initialValue: .today)
         #endif

@@ -56,11 +56,35 @@ class HealthDb private constructor(context: Context) :
                     put("value", r.value)
                 })
             }
-            // A phone that stays away for weeks must not fill the watch up
+            // A phone that stays away for weeks must not fill the watch up. Workouts are few, and stay.
             db.delete(
-                "reading", "stop < ? AND type < ${HealthRecord.TYPE_WORKOUT}",
+                "reading", "stop < ? AND (type < ${HealthRecord.TYPE_WORKOUT} OR type = ${HealthRecord.TYPE_DAY_CALORIES})",
                 arrayOf((System.currentTimeMillis() - KEEP_MS).toString())
             )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refreshCount()
+    }
+
+    /**
+     * A day's total so far, such as its calories. It takes the place of the one waiting for the same
+     * day, so a phone that is away all day gets one record for the day, not one for every change.
+     */
+    @Synchronized
+    fun setDayTotal(type: Byte, dayStartMs: Long, atMs: Long, value: Double) {
+        if (value <= 0 || !value.isFinite() || atMs < dayStartMs) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("reading", "type = ? AND start = ?", arrayOf(type.toString(), dayStartMs.toString()))
+            db.insert("reading", null, ContentValues().apply {
+                put("type", type.toInt())
+                put("start", dayStartMs)
+                put("stop", atMs)
+                put("value", value)
+            })
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

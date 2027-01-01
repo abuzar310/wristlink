@@ -3,6 +3,7 @@ package com.abuzar.wristlink.ui
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.abuzar.wristlink.health.HealthRecorder
 import com.abuzar.wristlink.timer.RestTimer
 import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
+import com.abuzar.wristlink.ui.screens.ExercisePicker
 import com.abuzar.wristlink.ui.screens.GoalsScreen
 import com.abuzar.wristlink.ui.screens.HistoryScreen
 import com.abuzar.wristlink.ui.screens.ReplaceWorkoutScreen
@@ -41,9 +43,6 @@ import com.abuzar.wristlink.workout.WorkoutState
 import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** The "Workout" launcher icon. The screen may go off during a workout: the service records on. */
 class WorkoutActivity : ComponentActivity() {
@@ -122,18 +121,20 @@ class WorkoutActivity : ComponentActivity() {
         }
     }
 
-    private fun today(store: WorkoutStore): Today {
-        val day = LocalDate.now()
-        val load = store.workouts()
-            .filter { Instant.ofEpochMilli(it.startMs).atZone(ZoneId.systemDefault()).toLocalDate() == day }
-            .sumOf { it.load }
-        return Today(store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(load), store.recoveryToday())
-    }
+    private fun today(store: WorkoutStore) = Today(
+        store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(store.loadToday()),
+        store.recoveryToday()
+    )
 
     @Composable
     private fun Active(state: WorkoutState) {
         val context = LocalContext.current
+        val store = remember { WorkoutStore(context) }
         var addingSet by remember { mutableStateOf(false) }
+        var picking by remember { mutableStateOf(false) }
+        // The next set is of what the last one was, until another exercise is picked
+        var exercise by remember { mutableStateOf(state.sets.lastOrNull()?.exercise ?: store.recentExercises().firstOrNull()) }
+        BackHandler(enabled = addingSet || picking) { if (picking) picking = false else addingSet = false }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var restMs by remember { mutableLongStateOf(RestTimer.remainingMs(context)) }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -147,13 +148,21 @@ class WorkoutActivity : ComponentActivity() {
                 }
             }
         }
-        if (addingSet) {
+        if (picking) {
+            ExercisePicker(remember { store.recentExercises() }) {
+                exercise = it
+                picking = false
+            }
+        } else if (addingSet) {
             SetScreen(
-                number = state.reps.size + 1,
-                firstReps = remember { WorkoutStore(context).lastReps },
+                number = state.sets.size + 1,
+                exercise = exercise,
+                firstReps = remember { store.lastReps },
+                firstKg = remember(exercise) { store.lastKg(exercise) },
                 restSeconds = remember { RestTimer.lastDurationSeconds(context) },
-                onSave = { reps ->
-                    WorkoutService.addSet(context, reps)
+                onExercise = { picking = true },
+                onSave = { set ->
+                    WorkoutService.addSet(context, set)
                     restMs = RestTimer.remainingMs(context)
                     addingSet = false
                 },

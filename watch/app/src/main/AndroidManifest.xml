@@ -224,6 +224,21 @@
                 android:resource="@drawable/ic_launcher_timer" />
         </service>
 
+        <!-- Today tile: steps, calories, effort and recovery one swipe from the watch face -->
+        <service
+            android:name=".tile.TodayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_workout"
+            android:label="@string/today_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/ic_launcher_workout" />
+        </service>
+
         <!-- Launched by the tile's Reconnect chip; tiles can only start activities -->
         <activity
             android:name=".tile.ReconnectActivity"

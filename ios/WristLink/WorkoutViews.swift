@@ -43,6 +43,7 @@ struct WorkoutsView: View {
     init() {
         #if DEBUG
         if Demo.screen == "workout", let first = ReadingStore.shared.workouts().first { _path = State(initialValue: NavigationPath([first])) }
+        if Demo.screen == "strength" { _path = State(initialValue: NavigationPath([StrengthPage.lift(Exercise.benchPress.rawValue)])) }
         #endif
     }
 
@@ -63,6 +64,8 @@ struct WorkoutsView: View {
                         }
                     } else {
                         WeekCard(workouts: workouts)
+                        let lifts = Strength.lifts(workouts)
+                        if !lifts.isEmpty { StrengthCard(lifts: lifts) }
                         Text("History").font(.title3.bold()).padding(.top, 8).padding(.leading, 4)
                         ForEach(workouts) { w in NavigationLink(value: w) { WorkoutRow(workout: w) } }
                     }
@@ -74,6 +77,12 @@ struct WorkoutsView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Workouts")
             .navigationDestination(for: Workout.self) { WorkoutView(workout: $0) }
+            .navigationDestination(for: StrengthPage.self) { page in
+                switch page {
+                case .all: StrengthView()
+                case .lift(let exercise): LiftView(exercise: exercise)
+                }
+            }
         }
     }
 }
@@ -169,7 +178,7 @@ private struct WorkoutRow: View {
     private var facts: String {
         var parts = [duration(workout.seconds)]
         if let calories = workout.calories { parts.append("\(Int(calories)) kcal") }
-        if !workout.reps.isEmpty { parts.append(workout.reps.count == 1 ? "1 set" : "\(workout.reps.count) sets") }
+        if !workout.sets.isEmpty { parts.append(workout.sets.count == 1 ? "1 set" : "\(workout.sets.count) sets") }
         return parts.joined(separator: ", ")
     }
 }
@@ -208,10 +217,10 @@ struct WorkoutView: View {
                     ForEach(Array(workout.zones.enumerated()).reversed(), id: \.offset) { i, seconds in zone(i, seconds) }
                 }
             }
-            if !workout.reps.isEmpty {
-                Section("Sets") {
-                    ForEach(Array(workout.reps.enumerated()), id: \.offset) { i, reps in
-                        LabeledContent("Set \(i + 1)", value: reps == 1 ? "1 rep" : "\(reps) reps")
+            ForEach(Array(workout.setsByExercise.enumerated()), id: \.offset) { _, group in
+                Section(group.exercise.map { Exercise.title($0) } ?? "Sets") {
+                    ForEach(Array(group.sets.enumerated()), id: \.offset) { i, set in
+                        LabeledContent("Set \(i + 1)", value: set.text)
                     }
                 }
             }

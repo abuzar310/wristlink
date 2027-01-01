@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.health.services.client.ExerciseUpdateCallback
@@ -25,6 +27,7 @@ import androidx.health.services.client.data.ExerciseUpdate
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.abuzar.wristlink.R
+import com.abuzar.wristlink.tile.TodayTileService
 import com.abuzar.wristlink.timer.RestTimer
 import com.abuzar.wristlink.ui.WorkoutActivity
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +54,12 @@ data class WorkoutState(
     val calories: Double? = null,
     val zoneMs: List<Long> = List(5) { 0L },
     val load: Double = 0.0,
-    val reps: List<Int> = emptyList(),
+    val sets: List<WorkoutSet> = emptyList(),
+    /** The load of today's earlier workouts: the target is for the whole day. */
+    val loadBefore: Double = 0.0,
+    /** From today's recovery, or null while the iPhone app hasn't sent one. */
+    val target: Effort.Target? = null,
+    val targetReached: Boolean = false,
     /** Time without pauses up to [checkpointMs]; since then the clock runs if the workout does. */
     val activeMs: Long = 0,
     val checkpointMs: Long = 0,
@@ -62,6 +70,9 @@ data class WorkoutState(
     enum class Phase { NONE, STARTING, ACTIVE, PAUSED }
 
     val zone: Int get() = heartRate?.let { Effort.zone(it, limit) } ?: 0
+
+    /** Today's effort so far, with this workout. */
+    val dayEffort: Double get() = Effort.score(loadBefore + load)
 
     fun elapsedMs(now: Long): Long =
         activeMs + if (phase == Phase.ACTIVE && checkpointMs > 0) (now - checkpointMs).coerceAtLeast(0) else 0
@@ -104,12 +115,12 @@ class WorkoutService : Service() {
         fun end(context: Context) = send(context, ACTION_END)
 
         /** Notes a set and starts the rest timer. */
-        fun addSet(context: Context, reps: Int) {
+        fun addSet(context: Context, set: WorkoutSet) {
             val s = _state.value
             if (s.phase == WorkoutState.Phase.NONE) return
-            _state.value = s.copy(reps = s.reps + reps)
+            _state.value = s.copy(sets = s.sets + set)
             WorkoutStore(context).apply {
-                lastReps = reps
+                noteSet(set)
                 draft = _state.value.toWorkout()
             }
             RestTimer.start(context, RestTimer.lastDurationSeconds(context))
@@ -133,7 +144,7 @@ class WorkoutService : Service() {
             // Without a checkpoint it was picked up from a draft, and ended some time ago
             if (checkpointMs > 0) System.currentTimeMillis() else startMs + activeMs,
             elapsedMs(System.currentTimeMillis()), calories, averageHeartRate, maxHeartRate,
-            zoneMs, load, reps
+            zoneMs, load, sets
         )
     }
 
@@ -177,8 +188,8 @@ class WorkoutService : Service() {
                 DataType.HEART_RATE_BPM, DataType.HEART_RATE_BPM_STATS, DataType.CALORIES_TOTAL
             )
             val types = wanted.intersect(capabilities.getExerciseTypeCapabilities(type).supportedDataTypes)
-            _state.value = WorkoutState(
-                WorkoutState.Phase.STARTING, kind, System.currentTimeMillis(), limit = Effort.maxHeartRate(store.age)
+            _state.value = withTarget(
+                WorkoutState(WorkoutState.Phase.STARTING, kind, System.currentTimeMillis(), limit = Effort.maxHeartRate(store.age))
             )
             client.setUpdateCallback(callback)
             client.startExerciseAsync(
@@ -199,10 +210,12 @@ class WorkoutService : Service() {
             stopSelf()
             return
         }
-        _state.value = WorkoutState(
-            WorkoutState.Phase.STARTING, draft.kind, draft.startMs, null, draft.averageHeartRate, draft.maxHeartRate,
-            draft.calories, draft.zoneMs, draft.load, draft.reps, draft.durationMs,
-            limit = Effort.maxHeartRate(store.age)
+        _state.value = withTarget(
+            WorkoutState(
+                WorkoutState.Phase.STARTING, draft.kind, draft.startMs, null, draft.averageHeartRate, draft.maxHeartRate,
+                draft.calories, draft.zoneMs, draft.load, draft.sets, activeMs = draft.durationMs,
+                limit = Effort.maxHeartRate(store.age)
+            )
         )
         val ours = runCatching { client.getCurrentExerciseInfoAsync().await().exerciseTrackedStatus }.getOrNull() ==
             ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS
@@ -251,6 +264,14 @@ class WorkoutService : Service() {
         }
     }
 
+    /** Adds what the day asks for. If that was passed before this workout, there is nothing left to tell. */
+    private fun withTarget(state: WorkoutState): WorkoutState {
+        val before = store.loadToday()
+        val target = store.recoveryToday()?.let(Effort::target)
+        val reached = target != null && Effort.score(before + state.load) >= target.tellAt
+        return state.copy(loadBefore = before, target = target, targetReached = reached)
+    }
+
     private fun addReadings(metrics: DataPointContainer) {
         var s = _state.value
         val boot = Instant.ofEpochMilli(System.currentTimeMillis() - SystemClock.elapsedRealtime())
@@ -270,6 +291,15 @@ class WorkoutService : Service() {
         }
         metrics.getData(DataType.HEART_RATE_BPM_STATS)?.let { if (it.average > 0) s = s.copy(averageHeartRate = it.average.toInt()) }
         metrics.getData(DataType.CALORIES_TOTAL)?.let { s = s.copy(calories = it.total) }
+        val target = s.target
+        if (target != null && !s.targetReached && s.dayEffort >= target.tellAt) {
+            s = s.copy(targetReached = true)
+            // Three short and a long one, so it isn't taken for the end of a rest
+            runCatching {
+                getSystemService(VibratorManager::class.java).defaultVibrator
+                    .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 150, 100, 150, 100, 150, 100, 500), -1))
+            }
+        }
         _state.value = s.copy(zoneMs = zones)
     }
 
@@ -280,6 +310,7 @@ class WorkoutService : Service() {
             store.add(workout)
             runCatching { store.queueForPhone(this) }.onFailure { Log.w(TAG, "Not in line for the iPhone yet", it) }
             finished.value = workout
+            TodayTileService.requestUpdate(this)
         }
         if (workout.kind.hasSets) RestTimer.cancel(this)
         stop(null)

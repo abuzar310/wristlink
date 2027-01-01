@@ -21,6 +21,36 @@ class EffortTest {
         assertTrue(Effort.score(5000.0) <= Effort.MAX)
     }
 
+    /** The same numbers as in the iPhone app's checks. */
+    @Test
+    fun theTargetGoesByTheRecovery() {
+        assertEquals(Effort.Target(10.0, 14.0), Effort.target(67))
+        assertEquals(Effort.Target(6.0, 10.0), Effort.target(66))
+        assertEquals(Effort.Target(6.0, 10.0), Effort.target(34))
+        assertEquals(Effort.Target(0.0, 6.0), Effort.target(33))
+        assertEquals(10.0, Effort.target(90).tellAt, 0.0)
+        assertEquals(6.0, Effort.target(10).tellAt, 0.0)
+        assertEquals("Aim for effort 10 to 14", Effort.target(90).text)
+        assertEquals("Keep effort under 6", Effort.target(10).text)
+    }
+
+    /** The iPhone app has the same list in the same order (ProtocolChecks.swift). New ones go at the end of both. */
+    @Test
+    fun theExercisesAreTheIPhoneApps() {
+        assertEquals(
+            "Bench press,Incline press,Chest fly,Push-up,Dip,Pull-up,Lat pulldown,Barbell row,Seated row,Deadlift,Squat,Leg press,Lunge,Leg extension,Leg curl,Romanian deadlift,Hip thrust,Calf raise,Shoulder press,Lateral raise,Face pull,Shrug,Biceps curl,Hammer curl,Triceps pushdown,Skull crusher,Crunch,Leg raise,Other exercise",
+            Exercise.entries.joinToString(",") { it.title }
+        )
+        assertEquals(3, Exercise.PUSH_UP.ordinal)
+    }
+
+    @Test
+    fun setsReadWithTheirWeight() {
+        assertEquals("62.5 kg × 10", WorkoutSet(10, Exercise.BENCH_PRESS, 62.5).text)
+        assertEquals("60 kg × 12", WorkoutSet(12, null, 60.0).text)
+        assertEquals("15", WorkoutSet(15, Exercise.PUSH_UP).text)
+    }
+
     @Test
     fun theClockStopsDuringAPause() {
         val running = WorkoutState(WorkoutState.Phase.ACTIVE, activeMs = 60_000, checkpointMs = 1_000_000)

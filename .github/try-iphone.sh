@@ -41,6 +41,8 @@ open_with 06-watch-sample 8 -demo 1 -screen watch
 open_with 10-recovery-sample 8 -demo 1 -screen recovery
 open_with 11-workouts-sample 8 -demo 1 -screen workouts
 open_with 12-workout-sample 8 -demo 1 -screen workout
+open_with 14-strength-sample 8 -demo 1 -screen strength
+open_with 15-calories-sample 8 -demo 1 -screen calories
 xcrun simctl ui "$DEVICE" appearance dark
 open_with 07-today-dark-sample 8 -demo 1
 open_with 08-watch-dark-sample 8 -demo 1 -screen watch

@@ -1,7 +1,9 @@
 package com.abuzar.wristlink.health
 
+import com.abuzar.wristlink.workout.Exercise
 import com.abuzar.wristlink.workout.Workout
 import com.abuzar.wristlink.workout.WorkoutKind
+import com.abuzar.wristlink.workout.WorkoutSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -33,7 +35,7 @@ class HealthLinkTest {
         val start = 1_767_000_000_000
         val workout = Workout(
             WorkoutKind.STRENGTH, start, start + 1_800_000, 1_700_000, 212.5, 128, null,
-            listOf(600_000, 0, 300_000, 0, 0), 25.0, listOf(12, 10)
+            listOf(600_000, 0, 300_000, 0, 0), 25.0, listOf(WorkoutSet(12), WorkoutSet(10))
         )
         val end = start + 1_800_000
         val expected = listOf(32 to 1.0, 33 to 1700.0, 34 to 212.5, 35 to 128.0, 37 to 25.0, 41 to 600.0, 43 to 300.0, 48 to 12.0)
@@ -47,6 +49,46 @@ class HealthLinkTest {
             ),
             HealthLinkProtocol.frames(9, workout.records(), 512)!!.map(::hex)
         )
+    }
+
+    /** Also in ProtocolChecks.swift. */
+    @Test
+    fun `a set's exercise and weight follow its reps, and are left out when not known`() {
+        val start = 1_767_000_000_000
+        val end = start + 1_800_000
+        val workout = Workout(
+            WorkoutKind.STRENGTH, start, end, 1_700_000, null, null, null, List(5) { 0L }, 0.0,
+            listOf(
+                WorkoutSet(12, Exercise.BENCH_PRESS, 60.0), WorkoutSet(10, Exercise.BENCH_PRESS, 62.5),
+                WorkoutSet(15, Exercise.PUSH_UP)
+            )
+        )
+        val expected = listOf(32 to 1.0, 33 to 1700.0).map { (type, value) -> HealthRecord(type.toByte(), start, end, value) } +
+            listOf(
+                Triple(48, 0, 12.0), Triple(49, 0, 1.0), Triple(50, 0, 60.0),
+                Triple(48, 1, 10.0), Triple(49, 1, 1.0), Triple(50, 1, 62.5),
+                Triple(48, 2, 15.0), Triple(49, 2, 4.0)
+            ).map { (type, set, value) -> HealthRecord(type.toByte(), start + set, end, value) }
+        assertEquals(expected, workout.records())
+        assertEquals(
+            listOf(
+                "100320004668699b01000040bd83699b0100000000803f21004668699b01000040bd83699b0100000080d44430004668699b01000040bd83699b0100000000404131004668699b01000040bd83699b0100000000803f32004668699b01000040bd83699b01000000007042300146" +
+                    "68699b01000040bd83699b0100000000204131014668699b01000040bd83699b0100000000803f32014668699b01000040bd83699b01000000007a4230024668699b01000040bd83699b0100000000704131024668699b01000040bd83699b01000000008040",
+                "11030a0045358663"
+            ),
+            HealthLinkProtocol.frames(3, workout.records(), 512)!!.map(::hex)
+        )
+    }
+
+    /** Also in ProtocolChecks.swift. */
+    @Test
+    fun `the day's calories start at its midnight`() {
+        val day = HealthRecord(HealthRecord.TYPE_DAY_CALORIES, 1_766_966_400_000, 1_767_000_000_000, 1480.0)
+        assertEquals(
+            listOf("100433009467679b010000004668699b0100000000b944", "1104010016c74316"),
+            HealthLinkProtocol.frames(4, listOf(day), 182)!!.map(::hex)
+        )
+        assertEquals(HealthRecord.TYPE_DAY_CALORIES, HealthRecord.HIGHEST_TYPE)
     }
 
     @Test
