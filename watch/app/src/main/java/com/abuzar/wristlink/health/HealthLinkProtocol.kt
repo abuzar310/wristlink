@@ -84,17 +84,24 @@ object HealthLinkProtocol {
 class PlanTransfer {
     private var transfer = -1
     private var tooLong = false
+    private var lastPieceAt = 0L
     private val bytes = ByteArrayOutputStream()
 
-    /** A PLANS command. */
-    fun piece(command: ByteArray) {
+    /**
+     * A PLANS command, and when it came, on a clock that only goes forward. The pieces of a transfer
+     * follow each other within moments. One that comes long after the last belongs to a new transfer,
+     * whatever its number: the iPhone app counts its transfers from the start each time it is started,
+     * so a transfer that broke off must not be carried on by a later one that happens to have its number.
+     */
+    fun piece(command: ByteArray, atMs: Long) {
         if (command.size < 2) return
         val number = command[1].toInt() and 0xFF
-        if (number != transfer) {
+        if (number != transfer || atMs - lastPieceAt > STALE_MS) {
             transfer = number
             tooLong = false
             bytes.reset()
         }
+        lastPieceAt = atMs
         // More than plans can take up isn't plans, and needn't be kept to know that
         if (bytes.size() + command.size - 2 > PlanCodec.MAX_BYTES) tooLong = true
         else bytes.write(command, 2, command.size - 2)
@@ -115,5 +122,9 @@ class PlanTransfer {
         val length = sizes.short.toInt() and 0xFFFF
         val crc = sizes.int.toLong() and 0xFFFFFFFFL
         return whole.takeIf { it.size == length && PlanCodec.crc(it) == crc }
+    }
+
+    private companion object {
+        const val STALE_MS = 30_000L
     }
 }

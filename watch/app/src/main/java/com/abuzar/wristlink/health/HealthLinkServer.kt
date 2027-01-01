@@ -200,7 +200,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
                     TodayTileService.requestUpdate(context)
                 }
             }
-            command.size >= 2 && command[0] == HealthLinkProtocol.PLANS -> planTransfer.piece(command)
+            command.size >= 2 && command[0] == HealthLinkProtocol.PLANS -> planTransfer.piece(command, SystemClock.elapsedRealtime())
             command.size >= 8 && command[0] == HealthLinkProtocol.PLANS_END -> {
                 val plans = planTransfer.end(command)
                 if (plans == null || !WorkoutStore(context).setPlans(plans)) Log.w(TAG, "The plans didn't arrive whole")

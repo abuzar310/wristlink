@@ -104,8 +104,10 @@ class HealthLinkTest {
         ).map(::bytes)
         val end = bytes("050535007cd900f9")
         val transfer = PlanTransfer()
+        var now = 1_000_000L
+        fun send(vararg commands: ByteArray) = commands.forEach { transfer.piece(it, now++) }
 
-        pieces.forEach(transfer::piece)
+        send(*pieces.toTypedArray())
         val whole = transfer.end(end)!!
         assertEquals(
             "01020850757368206461790301040a580202030ca90104030f00000e4c65677320e28093206865617679020b0505e8034d0208c800",
@@ -114,20 +116,25 @@ class HealthLinkTest {
         assertEquals(listOf("Push day", "Legs \u2013 heavy"), PlanCodec.decode(whole)!!.map { it.name })
 
         assertNull("an end with nothing before it", transfer.end(end))
-        transfer.piece(pieces[0])
+        send(pieces[0])
         assertNull("a piece missing", transfer.end(end))
-        pieces.forEach(transfer::piece)
+        send(*pieces.toTypedArray())
         assertNull("the end of another transfer", transfer.end(bytes("050635007cd900f9")))
-        pieces.forEach(transfer::piece)
+        send(*pieces.toTypedArray())
         assertNull("a wrong checksum", transfer.end(bytes("050535007cd900f8")))
         // A transfer that was broken off doesn't spoil the one after it
-        transfer.piece(bytes("0404ffff"))
-        pieces.forEach(transfer::piece)
+        send(bytes("0404ffff"))
+        send(*pieces.toTypedArray())
+        assertEquals(hex(whole), hex(transfer.end(end)!!))
+        // Not even one with the same number: the iPhone app counts from the start again when it is started anew
+        send(pieces[0])
+        now += 60_000
+        send(*pieces.toTypedArray())
         assertEquals(hex(whole), hex(transfer.end(end)!!))
 
         // More than plans can take up isn't kept, even when its own end matches it
         val much = ByteArray(20 * 180)
-        repeat(20) { transfer.piece(byteArrayOf(HealthLinkProtocol.PLANS, 9) + ByteArray(180)) }
+        repeat(20) { send(byteArrayOf(HealthLinkProtocol.PLANS, 9) + ByteArray(180)) }
         val endOfMuch = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .put(HealthLinkProtocol.PLANS_END).put(9.toByte()).putShort(much.size.toShort()).putInt(PlanCodec.crc(much).toInt()).array()
         assertNull(transfer.end(endOfMuch))
