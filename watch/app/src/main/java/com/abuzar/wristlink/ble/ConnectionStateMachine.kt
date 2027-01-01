@@ -437,12 +437,10 @@ class ConnectionStateMachine(
                         onSessionReset?.invoke()
                         scheduleReconnect()
                     }
-                } else if (autoReconnectEnabled && isPairedIphone(targetDevice ?: bondManager.getBondedDevice())) {
-                    // An attempt ended without its failure being reported. Left alone, the watch
-                    // would say "Disconnected" until someone tapped Reconnect.
-                    Log.i(TAG, "Attempt ended from $previousState, trying again")
-                    scheduleReconnect()
                 }
+                // An attempt that ended without its failure being reported stays "Disconnected"
+                // here. Its failure usually follows in a moment and schedules the next one; if it
+                // never does, the watchdog starts over (restartIfStuck).
             }
 
             BleConnectionManager.ConnectionState.DISCONNECTING -> {
@@ -478,6 +476,11 @@ class ConnectionStateMachine(
                 device.address == bondManager.getSavedBondedAddress()
             )
 
+    /**
+     * One at a time: failures are reported on the main thread and state changes on another, and
+     * two calls at once each started an attempt of their own.
+     */
+    @Synchronized
     private fun scheduleReconnect(delayMs: Long? = null) {
         if (!autoReconnectEnabled) {
             Log.d(TAG, "Auto-reconnect disabled, not reconnecting")
