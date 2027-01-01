@@ -108,6 +108,7 @@ fun WorkoutMenu(
         item { ListRow("History", icon = R.drawable.ic_timer, tint = Sys.Orange, onClick = onHistory) }
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
         item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app, and the effort to aim for goes by it.") }
+        item { Footnote("When you note a set, hold − or + to change the weight by 10 kg.") }
     }
 }
 

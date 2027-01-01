@@ -25,7 +25,7 @@ struct CoachView: View {
                 if session.hasKey { asking } else { setup }
             }
             .navigationTitle("Coach")
-            .task { await session.open() }
+            .onAppear { session.open() }
             .confirmationDialog("Remove the key?", isPresented: $askRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { session.removeKey() }
             } message: {

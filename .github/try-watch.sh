@@ -86,8 +86,12 @@ INDEX=$(echo "$TILE" | grep -o 'Index=\[[0-9]*\]' | grep -o '[0-9]*' | head -1 |
 if [ -n "$INDEX" ]; then
   # Tiles live next to the watch face, so go there first
   adb shell input keyevent HOME; sleep 3
-  adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation show-tile --ei index "$INDEX" >/dev/null || true
+  adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation show-tile --ei index "$INDEX" || true
   shot 12-today-tile 8
+  # And by hand, in case the hook only adds it: tiles are a swipe to the left of the watch face
+  adb shell input keyevent HOME; sleep 2
+  adb shell input swipe 400 227 60 227 250; shot 12-today-tile-swiped 5
+  adb logcat -d | grep -E "TodayTile|TileService|tiles" | tail -15 || true
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
