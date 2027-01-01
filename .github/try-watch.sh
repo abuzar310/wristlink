@@ -84,10 +84,11 @@ TILE=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE -
 echo "$TILE"
 INDEX=$(echo "$TILE" | grep -o 'Index=\[[0-9]*\]' | grep -o '[0-9]*' | head -1 || true)
 if [ -n "$INDEX" ]; then
-  # Tiles live next to the watch face, so go there first
+  # The hook on this image can add a tile but not show it. Tiles are a swipe to the left of the watch
+  # face, and a second press of the home button would open the list of apps instead.
   adb shell input keyevent HOME; sleep 3
-  adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation show-tile --ei index "$INDEX" >/dev/null || true
-  shot 12-today-tile 8
+  adb shell input swipe 400 227 60 227 250; shot 12-today-tile 6
+  adb logcat -d | grep -E "TodayTile" | tail -8 || true
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"

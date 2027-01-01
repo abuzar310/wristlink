@@ -34,7 +34,8 @@ enum KeyStore {
 }
 
 /// The coach as the screen sees it: whether there is a key, the models it can use, and the last answer.
-/// Nothing goes to Anthropic except when a key is tried out (no readings with that) and when the user asks.
+/// Nothing goes to Anthropic except when a key is tried out (no readings with that) and when the user
+/// asks. Opening the screen sends nothing.
 @Observable
 final class CoachSession {
     static let shared = CoachSession()
@@ -57,15 +58,28 @@ final class CoachSession {
 
     var model: Coach.Model? { Coach.preferred(models, chosen: chosenModel) }
 
+    /// Keeps nothing on disk: no cache and no cookies. The usual session may save a request, with the
+    /// key in its header, in the app's cache file.
+    private static let web = URLSession(configuration: .ephemeral)
+
     private enum Keys {
         static let model = "coachModel", question = "coachQuestion", answer = "coachAnswer", by = "coachAnswerBy"
         static let at = "coachAnswerAt", tokensIn = "coachTokensIn", tokensOut = "coachTokensOut", cut = "coachCutShort"
+        static let models = "coachModels", listed = "coachModelsAt"
     }
+
+    /// After this long the key's list of models is asked for again, with the next question.
+    private static let listAge: TimeInterval = 24 * 3600
 
     private init() {
         hasKey = KeyStore.read() != nil
         let saved = UserDefaults.standard
         chosenModel = saved.string(forKey: Keys.model)
+        // The list from last time, so that opening the screen sends nothing
+        models = (saved.array(forKey: Keys.models) as? [[String: Any]] ?? []).compactMap { m -> Coach.Model? in
+            guard let id = m["id"] as? String, let name = m["name"] as? String else { return nil }
+            return Coach.Model(id: id, name: name, line: m["line"] as? String, maxTokens: m["maxTokens"] as? Int)
+        }
         if let text = saved.string(forKey: Keys.answer), let at = saved.object(forKey: Keys.at) as? Date {
             said = Said(
                 question: saved.string(forKey: Keys.question) ?? "",
@@ -83,16 +97,23 @@ final class CoachSession {
     }
 
     /// The screen is up. The Keychain can't be read while the iPhone is locked, which is how the app
-    /// is sometimes started for the watch, so look again; then get the key's own list of models.
+    /// is sometimes started for the watch, so look again. Nothing is sent.
     @MainActor
-    func open() async {
+    func open() {
         if !hasKey { hasKey = KeyStore.read() != nil }
-        guard models.isEmpty, !busy, let key = KeyStore.read() else { return }
-        do {
-            models = try await fetchModels(key: key)
-        } catch {
-            problem = Self.words(for: error)
+    }
+
+    /// The key's models, kept between launches.
+    private func keep(_ found: [Coach.Model]) {
+        models = found
+        let list = found.map { m -> [String: Any] in
+            var entry: [String: Any] = ["id": m.id, "name": m.name]
+            if let line = m.line { entry["line"] = line }
+            if let room = m.maxTokens { entry["maxTokens"] = room }
+            return entry
         }
+        UserDefaults.standard.set(list, forKey: Keys.models)
+        UserDefaults.standard.set(Date.now, forKey: Keys.listed)
     }
 
     /// Tries a key out by asking which models it can use, which costs nothing, and keeps it if it works.
@@ -109,7 +130,7 @@ final class CoachSession {
                 problem = "The key works, but this iPhone's Keychain didn't take it."
                 return
             }
-            models = found
+            keep(found)
             hasKey = true
         } catch {
             problem = Self.words(for: error)
@@ -124,7 +145,7 @@ final class CoachSession {
         models = []
         said = nil
         problem = nil
-        for key in [Keys.question, Keys.answer, Keys.by, Keys.at, Keys.tokensIn, Keys.tokensOut, Keys.cut] {
+        for key in [Keys.question, Keys.answer, Keys.by, Keys.at, Keys.tokensIn, Keys.tokensOut, Keys.cut, Keys.models, Keys.listed] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
@@ -138,9 +159,13 @@ final class CoachSession {
         problem = nil
         defer { busy = false }
         do {
-            if models.isEmpty { models = try await fetchModels(key: key) }
+            // Models come and go: the list is the key's own, and a day old at most
+            let listed = UserDefaults.standard.object(forKey: Keys.listed) as? Date
+            if models.isEmpty || listed == nil || listed!.timeIntervalSinceNow < -Self.listAge {
+                keep(try await fetchModels(key: key))
+            }
             guard let model = model else { throw Coach.Failure.noModels }
-            let (data, response) = try await URLSession.shared.data(for: Coach.askRequest(key: key, model: model, summary: summary, question: question))
+            let (data, response) = try await Self.web.data(for: Coach.askRequest(key: key, model: model, summary: summary, question: question))
             let answer = try Coach.answer(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
             let new = Said(question: question, answer: answer, model: model.name, at: .now)
             said = new
@@ -158,7 +183,7 @@ final class CoachSession {
     }
 
     private func fetchModels(key: String) async throws -> [Coach.Model] {
-        let (data, response) = try await URLSession.shared.data(for: Coach.modelsRequest(key: key))
+        let (data, response) = try await Self.web.data(for: Coach.modelsRequest(key: key))
         let found = try Coach.models(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
         guard !found.isEmpty else { throw Coach.Failure.noModels }
         return found
