@@ -3,11 +3,15 @@
 Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
 
 - **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
-  services iOS has built in (ANCS and AMS), and a workout mode with sets, heart rate zones and an effort
-  score. Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
-- **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep and workouts, works
-  out a recovery estimate from the nights, and copies the readings (not the workouts) to Apple Health where the app's
+  services iOS has built in (ANCS and AMS). A workout mode with heart rate zones, an effort score, and sets noted
+  with their exercise and weight. A Today tile with steps, calories, effort and recovery. Based on
+  [WatchBridge](https://github.com/WasThatRudy/watchbridge).
+- **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and
+  workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
+  of every exercise. It copies the readings (not the workouts or the calories) to Apple Health where the app's
   signature allows it.
+- **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, on the user's own Claude
+  API key. See [What leaves the iPhone](#what-leaves-the-iphone).
 
 **To install, see [INSTALL.md](INSTALL.md).**
 
@@ -31,7 +35,9 @@ base64 -w0 watch.keystore
 ## What has been tested
 
 The builds, the unit tests, and that both apps open and show their screens in emulators. The emulators have no
-Bluetooth, so pairing, notifications, calls, music and health sync have to be tried on the real watch and iPhone.
+Bluetooth, so pairing, notifications, calls, music and health sync have to be tried on the real watch and iPhone. The
+builds have no Claude API key, so the Coach's requests and the reading of its answers are tested against sample
+answers, not against Anthropic.
 WatchBridge, the base of the watch app, was tested by its authors on a Galaxy Watch7.
 
 ## How the two talk
@@ -40,6 +46,18 @@ The watch is the Bluetooth server for health readings; `HealthLinkProtocol.kt` d
 `ios/WristLink/Protocol.swift` mirrors it. Both sides test against the same bytes. Readings leave the watch only after
 the iPhone has confirmed it stored them. When it asks, the iPhone app says which record types it knows, and the watch
 keeps the others: an app can confirm only what it can store.
+
+## What leaves the iPhone
+
+Nothing, unless the Coach is asked. WristLink has no account and no server: readings go from the watch to the iPhone
+over Bluetooth and stay in the app, and in Apple Health if that is turned on.
+
+The Coach is off until the user pastes in their own Claude API key, which is kept in the iPhone's Keychain only. Each
+question they then ask goes to Anthropic's API with a summary in words: today's recovery, the last seven days, the
+workouts of two weeks and the best sets. The app shows that exact text under **See What's Sent**. No model is named in
+the code: the app asks Anthropic which models the key can use and takes the newest of the opus line, unless the user
+picks another. Anthropic bills the key's account for each question. The recovery and effort numbers are WristLink's own
+estimates, and the Coach's answers are suggestions, not medical advice.
 
 ## Licence
 

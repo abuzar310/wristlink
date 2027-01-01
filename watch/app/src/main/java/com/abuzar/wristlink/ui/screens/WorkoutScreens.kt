@@ -232,8 +232,8 @@ private const val KG_MAX = 500.0
 
 /**
  * What the set was: the exercise on top, then its weight and its reps. Saving it starts the rest.
- * Everything is on one screen, narrower towards the top and the bottom as the round screen is, so a
- * set takes no scrolling. Holding a weight button moves it by 10 kg.
+ * Everything is on one screen, sized to stay clear of the round edge, so a set takes no scrolling.
+ * Holding a weight button moves it by 10 kg.
  */
 @Composable
 fun SetScreen(
@@ -265,13 +265,13 @@ fun SetScreen(
                 .padding(horizontal = 10.dp, vertical = 3.dp)
         )
         StepRow(
-            value = if (kg > 0) formatKg(kg) else "Body", unit = if (kg > 0) "kg" else "weight", width = 166.dp,
+            value = if (kg > 0) formatKg(kg) else "Body", unit = if (kg > 0) "kg" else "weight", width = 180.dp,
             lessLabel = "Less weight", moreLabel = "More weight",
             onLess = { kg = (kg - KG_STEP).coerceAtLeast(0.0) }, onMore = { kg = (kg + KG_STEP).coerceAtMost(KG_MAX) },
             onLessHold = { kg = (kg - KG_JUMP).coerceAtLeast(0.0) }, onMoreHold = { kg = (kg + KG_JUMP).coerceAtMost(KG_MAX) }
         )
         StepRow(
-            value = "$reps", unit = "reps · set $number", width = 196.dp,
+            value = "$reps", unit = "reps · set $number", width = 180.dp,
             lessLabel = "One rep less", moreLabel = "One rep more",
             onLess = { if (reps > 1) reps-- }, onMore = { if (reps < 100) reps++ }
         )

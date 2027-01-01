@@ -38,6 +38,8 @@ Send yourself a message to try it.
 - **A newer watch app**: run Install-on-watch.bat again. It asks before it removes the old one, and you allow the
   permissions again.
 - **Replying to messages** from the watch isn't possible. iOS doesn't let other makers' watches do it.
+- **The Coach** tab is optional. It needs your own Claude API key from platform.claude.com, and sends a summary of
+  your readings to Anthropic only when you ask it something. Without a key nothing leaves the iPhone.
 
 <details>
 <summary>Without a computer, or on a Mac or Linux</summary>

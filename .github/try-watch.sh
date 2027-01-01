@@ -78,12 +78,24 @@ tap_text "More weight"; sleep 1; tap_text "More weight"
 tap_text "Save, rest 1:30"; shot 11-workout-rest
 tap_text "Pause"; shot 11-workout-paused 4
 tap_text "End workout"; shot 11-workout-summary 7
+adb shell input swipe 220 330 220 80 1000; adb shell input swipe 220 330 220 80 1000; shot 11-workout-summary-sets 2
+# The Today tile, through Wear OS's own debug hook. Nothing fails if this system image doesn't have it.
+TILE=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component $APP/.tile.TodayTileService 2>&1 || true)
+echo "$TILE"
+INDEX=$(echo "$TILE" | grep -o 'Index=\[[0-9]*\]' | grep -o '[0-9]*' | head -1 || true)
+if [ -n "$INDEX" ]; then
+  adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation show-tile --ei index "$INDEX" >/dev/null || true
+  shot 12-today-tile 6
+fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
 for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done
+# Further down the sample summary: the sets by exercise
+adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen workout-summary >/dev/null; sleep 2
+for _ in 1 2 3; do adb shell input swipe 220 330 220 80 1000; done; shot 10-sample-workout-summary-sets 2
 adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"

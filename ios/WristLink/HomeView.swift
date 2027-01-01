@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The welcome screen until a watch is connected, then the tabs.
 struct HomeView: View {
-    enum Tab { case today, workouts, watch }
+    enum Tab { case today, workouts, coach, watch }
 
     private var link = WatchLink.shared
     @State private var tab: Tab
@@ -10,7 +10,8 @@ struct HomeView: View {
     init() {
         #if DEBUG
         let gym = Demo.screen?.hasPrefix("workout") == true || Demo.screen == "strength"
-        _tab = State(initialValue: Demo.screen == "watch" ? .watch : gym ? .workouts : .today)
+        let coach = Demo.screen?.hasPrefix("coach") == true
+        _tab = State(initialValue: Demo.screen == "watch" ? .watch : gym ? .workouts : coach ? .coach : .today)
         #else
         _tab = State(initialValue: .today)
         #endif
@@ -23,6 +24,8 @@ struct HomeView: View {
                     .tabItem { Label("Today", systemImage: "heart.text.square.fill") }.tag(Tab.today)
                 WorkoutsView()
                     .tabItem { Label("Workouts", systemImage: "figure.strengthtraining.traditional") }.tag(Tab.workouts)
+                CoachView()
+                    .tabItem { Label("Coach", systemImage: "sparkles") }.tag(Tab.coach)
                 WatchView()
                     .tabItem { Label { Text("Watch") } icon: { Image(uiImage: WatchGlyph.image) } }.tag(Tab.watch)
             }

@@ -62,6 +62,7 @@ struct Checks {
         try sets()
         try dayTotals()
         effortTarget()
+        try coach()
         try recovery()
         try file()
 
@@ -161,6 +162,108 @@ struct Checks {
         let hard = EffortTarget(recovery: 90), easy = EffortTarget(recovery: 10)
         check(hard.verdict(3) == "Aim for effort 10 to 14 today." && hard.verdict(10) == "Target reached." && hard.verdict(14) == "That's plenty for today."
               && easy.verdict(2) == "Keep effort under 6 today." && easy.verdict(6) == "That's enough for today.", "how the day stands against it")
+    }
+
+    /// What goes to Anthropic for the coach, and how its answers are read. No key and no network here:
+    /// the model names are made up, since the app takes them from the list it is given.
+    static func coach() throws {
+        func json(_ text: String) -> Data { Data(text.utf8) }
+        let listed = json("""
+            {"data": [
+              {"type": "model", "id": "fable-new", "display_name": "Fable New", "line": "fable", "lifecycle": "active", "max_tokens": 128000},
+              {"type": "model", "id": "opus-new", "display_name": "Opus New", "line": "opus", "lifecycle": "active", "max_tokens": 128000},
+              {"type": "model", "id": "opus-old", "display_name": "Opus Old", "line": "opus", "lifecycle": "deprecated", "max_tokens": 64000},
+              {"type": "model", "id": "opus-small", "display_name": "Opus Small", "line": "opus", "max_tokens": 4096},
+              {"type": "model", "id": "odd-one", "display_name": "Odd One", "line": null, "lifecycle": "active", "max_tokens": null}
+            ], "first_id": "fable-new", "has_more": false, "last_id": "odd-one"}
+            """)
+        let models = try Coach.models(from: listed, status: 200)
+        check(models.map(\.id) == ["fable-new", "opus-new", "opus-small", "odd-one"], "a model on its way out is left out")
+        check(models[1].name == "Opus New" && models[1].maxTokens == 128000 && models[3].maxTokens == nil && models[3].line == nil, "a model's name, line and room are read")
+        check(Coach.preferred(models, chosen: nil)?.id == "opus-new", "the newest of the opus line is asked")
+        check(Coach.preferred(models, chosen: "odd-one")?.id == "odd-one" && Coach.preferred(models, chosen: "gone")?.id == "opus-new",
+              "a picked model is kept for as long as the key has it")
+        check(Coach.preferred([models[3]], chosen: nil)?.id == "odd-one" && Coach.preferred([], chosen: nil) == nil, "without an opus the first one does")
+
+        let asked = Coach.askRequest(key: "test-key", model: models[1], summary: "SUMMARY", question: "QUESTION")
+        let body = try JSONSerialization.jsonObject(with: asked.httpBody ?? Data()) as? [String: Any] ?? [:]
+        let sent = (body["messages"] as? [[String: Any]])?.first
+        let words = sent?["content"] as? String ?? ""
+        check(asked.url?.absoluteString == "https://api.anthropic.com/v1/messages" && asked.httpMethod == "POST"
+              && asked.value(forHTTPHeaderField: "Authorization") == "Bearer test-key"
+              && asked.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21"
+              && asked.value(forHTTPHeaderField: "content-type") == "application/json", "a question goes to Anthropic with the key in its header")
+        check(body["model"] as? String == "opus-new" && body["max_tokens"] as? Int == 8000 && (body["system"] as? String)?.isEmpty == false
+              && sent?["role"] as? String == "user" && words.contains("QUESTION") && words.contains("SUMMARY"), "the question and the summary go in one message")
+        check(Set(body.keys) == ["model", "max_tokens", "system", "messages"], "thinking and effort are left at the model's own")
+        let small = Coach.askRequest(key: "k", model: models[2], summary: "", question: "q")
+        let unknown = Coach.askRequest(key: "k", model: models[3], summary: "", question: "q")
+        func room(_ request: URLRequest) -> Int? {
+            ((try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any])?["max_tokens"] as? Int
+        }
+        check(room(small) == 4096 && room(unknown) == 4096, "a model with less room is asked for less")
+        let listing = Coach.modelsRequest(key: "test-key")
+        check(listing.url?.absoluteString == "https://api.anthropic.com/v1/models?limit=1000" && listing.httpMethod == "GET" && listing.httpBody == nil
+              && listing.value(forHTTPHeaderField: "Authorization") == "Bearer test-key", "trying a key out sends no readings")
+
+        let reply = json("""
+            {"id": "msg_1", "type": "message", "role": "assistant", "model": "opus-new",
+             "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": "Train legs. "}, {"type": "text", "text": "Sleep early."}],
+             "stop_reason": "end_turn", "stop_details": null,
+             "usage": {"input_tokens": 900, "cache_creation_input_tokens": null, "cache_read_input_tokens": 100, "output_tokens": 420}}
+            """)
+        let answer = try Coach.answer(from: reply, status: 200)
+        check(answer == Coach.Answer(text: "Train legs. Sleep early.", cutShort: false, inputTokens: 1000, outputTokens: 420), "the answer is the text, without the thinking")
+        let cut = try Coach.answer(from: json(#"{"type": "message", "content": [{"type": "text", "text": "Half an ans"}], "stop_reason": "max_tokens", "usage": {"input_tokens": 5, "output_tokens": 7}}"#), status: 200)
+        check(cut.cutShort && cut.text == "Half an ans" && cut.outputTokens == 7, "an answer that ran out of room says so")
+
+        func failure(_ data: Data, _ status: Int) -> Coach.Failure? {
+            do {
+                _ = try Coach.answer(from: data, status: status)
+                return nil
+            } catch {
+                return error as? Coach.Failure
+            }
+        }
+        let nothing = json(#"{"type": "message", "content": [{"type": "thinking", "thinking": ""}], "stop_reason": "max_tokens", "usage": {"input_tokens": 5, "output_tokens": 8000}}"#)
+        check(failure(nothing, 200) == .empty, "thinking that used up the room is no answer")
+        let refused = json(#"{"type": "message", "content": [], "stop_reason": "refusal", "stop_details": {"type": "refusal", "category": null, "explanation": "Not this."}, "usage": {"input_tokens": 5, "output_tokens": 0}}"#)
+        check(failure(refused, 200) == .refused("Not this."), "a refusal is told as one")
+        let wrongKey = json(#"{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}, "request_id": "req_1"}"#)
+        check(failure(wrongKey, 401) == .key && (try? Coach.models(from: wrongKey, status: 401)) == nil, "a key that isn't accepted")
+        let capped = json(#"{"type": "error", "error": {"type": "rate_limit_error", "message": "You have reached your API usage limits", "details": {"error_code": "enforced_spend_limit_reached"}}}"#)
+        check(failure(capped, 429) == .spendLimit && failure(wrongKey, 429) == .busy && failure(Data(), 529) == .busy && failure(json("<html>"), 502) == .busy,
+              "a spending limit is told apart from a busy server")
+        let poor = json(#"{"type": "error", "error": {"type": "invalid_request_error", "message": "Your credit balance is too low."}}"#)
+        check(failure(poor, 400) == .other("Your credit balance is too low.") && failure(json("{}"), 200) == .other("Anthropic answered with something WristLink couldn't read.")
+              && failure(wrongKey, 402) == .billing && failure(wrongKey, 403) == .notAllowed, "other errors come in Anthropic's words")
+        check(Coach.Failure.key.message.contains("sk-ant") && Coach.Failure.refused(nil).message == "Claude declined to answer that."
+              && Coach.Failure.refused("Not this.").message == "Claude declined to answer that: Not this.", "errors in plain words")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let today = calendar.date(from: DateComponents(year: 2027, month: 1, day: 10))!
+        let now = today.addingTimeInterval(18 * 3600)
+        func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
+        let gym = ms(today.addingTimeInterval(7 * 3600)), done = gym + 3_000_000
+        let store = ReadingStore()
+        try store.add(
+            [Reading(kind: .steps, startMs: ms(today.addingTimeInterval(9 * 3600)), endMs: ms(today.addingTimeInterval(9.1 * 3600)), value: 4321)],
+            parts: [
+                WorkoutPart(field: .kind, startMs: gym, endMs: done, value: 1), WorkoutPart(field: .seconds, startMs: gym, endMs: done, value: 2700),
+                WorkoutPart(field: .load, startMs: gym, endMs: done, value: 80), WorkoutPart(field: .set, startMs: gym, endMs: done, value: 8),
+                WorkoutPart(field: .exercise, startMs: gym, endMs: done, value: 1), WorkoutPart(field: .weight, startMs: gym, endMs: done, value: 65),
+            ],
+            totals: [DayTotal(kind: .calories, dayMs: ms(today), atMs: ms(now), value: 1850)])
+        let summary = Coach.summary(store: store, goals: Coach.Goals(steps: 9000, kilometres: 5, sleepHours: 8), now: now, calendar: calendar)
+        check(summary.contains("4321 steps") && summary.contains("1850 kcal") && summary.contains("9000 steps") && summary.contains("no score yet")
+              && summary.contains("Effort so far today: 6.4.") && summary.contains("(today, not over)"), "the summary has today and the goals")
+        check(summary.contains("strength, 45 min, effort 6.4. Sets: Bench press 65 kg × 8.")
+              && summary.contains("Bench press: 65 kg × 8 on ") && summary.contains("one rep estimated at 82 kg, done once."), "and the workouts with their sets and the best ones")
+        check(summary.components(separatedBy: "\n").filter { $0.contains(", recovery ") }.count == 7, "seven days are listed")
+        // To read in the build's log: this is the kind of text a question goes out with
+        print("--- a summary as the coach sends it ---\n\(summary)\n---")
+        check(!Coach.summary(store: ReadingStore(), now: now, calendar: calendar).contains("Best sets"), "with no readings it still says what there is")
     }
 
     /// The app's own folder has a space in its name too.

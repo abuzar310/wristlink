@@ -1,0 +1,188 @@
+import Foundation
+import Observation
+import Security
+
+/// The Claude API key, kept in this iPhone's Keychain and nowhere else: not in the app's files or
+/// settings, and not in a backup that is restored to another device.
+enum KeyStore {
+    private static let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.abuzar.wristlink.coach",
+        kSecAttrAccount as String: "claude-api-key",
+    ]
+
+    static func read() -> String? {
+        var query = item
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ key: String) -> Bool {
+        SecItemDelete(item as CFDictionary)
+        var new = item
+        new[kSecValueData as String] = Data(key.utf8)
+        new[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(new as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func remove() {
+        SecItemDelete(item as CFDictionary)
+    }
+}
+
+/// The coach as the screen sees it: whether there is a key, the models it can use, and the last answer.
+/// Nothing goes to Anthropic except when a key is tried out (no readings with that) and when the user asks.
+@Observable
+final class CoachSession {
+    static let shared = CoachSession()
+
+    struct Said: Equatable {
+        let question: String
+        let answer: Coach.Answer
+        let model: String
+        let at: Date
+    }
+
+    private(set) var hasKey: Bool
+    private(set) var models: [Coach.Model] = []
+    private(set) var busy = false
+    private(set) var problem: String?
+    private(set) var said: Said?
+
+    /// The model the user picked, if any. Otherwise the newest of the opus line is asked.
+    private(set) var chosenModel: String?
+
+    var model: Coach.Model? { Coach.preferred(models, chosen: chosenModel) }
+
+    private enum Keys {
+        static let model = "coachModel", question = "coachQuestion", answer = "coachAnswer", by = "coachAnswerBy"
+        static let at = "coachAnswerAt", tokensIn = "coachTokensIn", tokensOut = "coachTokensOut", cut = "coachCutShort"
+    }
+
+    private init() {
+        hasKey = KeyStore.read() != nil
+        let saved = UserDefaults.standard
+        chosenModel = saved.string(forKey: Keys.model)
+        if let text = saved.string(forKey: Keys.answer), let at = saved.object(forKey: Keys.at) as? Date {
+            said = Said(
+                question: saved.string(forKey: Keys.question) ?? "",
+                answer: Coach.Answer(text: text, cutShort: saved.bool(forKey: Keys.cut),
+                                     inputTokens: saved.integer(forKey: Keys.tokensIn), outputTokens: saved.integer(forKey: Keys.tokensOut)),
+                model: saved.string(forKey: Keys.by) ?? "Claude",
+                at: at)
+        }
+    }
+
+    @MainActor
+    func choose(model id: String) {
+        chosenModel = id
+        UserDefaults.standard.set(id, forKey: Keys.model)
+    }
+
+    /// The screen is up. The Keychain can't be read while the iPhone is locked, which is how the app
+    /// is sometimes started for the watch, so look again; then get the key's own list of models.
+    @MainActor
+    func open() async {
+        if !hasKey { hasKey = KeyStore.read() != nil }
+        guard models.isEmpty, !busy, let key = KeyStore.read() else { return }
+        do {
+            models = try await fetchModels(key: key)
+        } catch {
+            problem = Self.words(for: error)
+        }
+    }
+
+    /// Tries a key out by asking which models it can use, which costs nothing, and keeps it if it works.
+    @MainActor
+    func use(key pasted: String) async {
+        let key = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !busy else { return }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let found = try await fetchModels(key: key)
+            guard KeyStore.save(key) else {
+                problem = "The key works, but this iPhone's Keychain didn't take it."
+                return
+            }
+            models = found
+            hasKey = true
+        } catch {
+            problem = Self.words(for: error)
+        }
+    }
+
+    /// The key is gone from the Keychain, and the last answer with it.
+    @MainActor
+    func removeKey() {
+        KeyStore.remove()
+        hasKey = false
+        models = []
+        said = nil
+        problem = nil
+        for key in [Keys.question, Keys.answer, Keys.by, Keys.at, Keys.tokensIn, Keys.tokensOut, Keys.cut] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    /// Sends the question with the summary of the readings. Only ever called by a tap.
+    @MainActor
+    func ask(_ question: String, summary: String) async {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !busy, let key = KeyStore.read() else { return }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            if models.isEmpty { models = try await fetchModels(key: key) }
+            guard let model = model else { throw Coach.Failure.noModels }
+            let (data, response) = try await URLSession.shared.data(for: Coach.askRequest(key: key, model: model, summary: summary, question: question))
+            let answer = try Coach.answer(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            let new = Said(question: question, answer: answer, model: model.name, at: .now)
+            said = new
+            let saved = UserDefaults.standard
+            saved.set(new.question, forKey: Keys.question)
+            saved.set(answer.text, forKey: Keys.answer)
+            saved.set(new.model, forKey: Keys.by)
+            saved.set(new.at, forKey: Keys.at)
+            saved.set(answer.inputTokens, forKey: Keys.tokensIn)
+            saved.set(answer.outputTokens, forKey: Keys.tokensOut)
+            saved.set(answer.cutShort, forKey: Keys.cut)
+        } catch {
+            problem = Self.words(for: error)
+        }
+    }
+
+    private func fetchModels(key: String) async throws -> [Coach.Model] {
+        let (data, response) = try await URLSession.shared.data(for: Coach.modelsRequest(key: key))
+        let found = try Coach.models(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        guard !found.isEmpty else { throw Coach.Failure.noModels }
+        return found
+    }
+
+    private static func words(for error: Error) -> String {
+        if let failure = error as? Coach.Failure { return failure.message }
+        if error is URLError { return "Couldn't reach Anthropic. Check the internet connection and try again." }
+        return error.localizedDescription
+    }
+}
+
+#if DEBUG
+extension CoachSession {
+    /// For screenshots in the simulator, which has no key.
+    func pretend() {
+        hasKey = true
+        models = [Coach.Model(id: "sample", name: "Claude (sample)", line: "opus", maxTokens: nil)]
+        said = Said(
+            question: "What should I train today?",
+            answer: Coach.Answer(
+                text: "Your recovery is 74% and your resting heart rate is a beat under your usual, so today can be a harder day: aim for an effort of 10 to 14.\n\nYou benched 65 kg for 8 yesterday, so leave the chest alone. Do legs and back instead: squats 4 sets of 8 at 75 kg, Romanian deadlifts 3 sets of 10, lat pulldowns 3 sets of 10 at 50 kg, then 15 minutes on the bike in zone 3 to reach the target.\n\nYou slept 6 h 40 min against a goal of 8, so get to bed earlier tonight.",
+                cutShort: false, inputTokens: 1240, outputTokens: 610),
+            model: "Claude (sample)", at: .now.addingTimeInterval(-300))
+    }
+}
+#endif

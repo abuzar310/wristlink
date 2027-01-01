@@ -96,7 +96,7 @@ struct WatchView: View {
                 Section {
                     Button("Forget This Watch", role: .destructive) { askForget = true }
                 } footer: {
-                    Text("Readings stay on this iPhone and the watch. WristLink has no account and sends nothing to a server.")
+                    Text("Readings stay on this iPhone and the watch. WristLink has no account and no server. One thing can leave this iPhone: a question you ask the Coach goes to Anthropic with a summary of your readings.")
                 }
             }
             .navigationTitle("Watch")
