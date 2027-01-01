@@ -49,7 +49,7 @@ struct Checks {
             return check(false, "a workout's bytes decode")
         }
         check(none.isEmpty && parts.count == 9, "a workout's bytes decode")
-        let gym = try ReadingStore(path: ":memory:")
+        let gym = ReadingStore()
         try gym.add([], parts: Array(parts.dropFirst()))
         check(gym.workouts().isEmpty, "half a workout waits for the rest")
         try gym.add([], parts: parts)
@@ -60,8 +60,9 @@ struct Checks {
               && w.maxHeartRate == nil && w.load == 25 && w.zones == [600, 0, 300, 0, 0] && w.reps == [12, 10], "the workout is whole")
 
         try recovery()
+        try file()
 
-        let store = try ReadingStore(path: ":memory:")
+        let store = ReadingStore()
         try store.add(expected)
         try store.add(expected)
         let waiting = store.notInAppleHealth(kinds: Set(Reading.Kind.allCases), limit: 10)
@@ -80,6 +81,23 @@ struct Checks {
         print("All checks passed")
     }
 
+    /// The app's own folder has a space in its name too.
+    static func file() throws {
+        let place = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let folder = place.appending(path: "Application Support")
+        let file = folder.appending(path: "readings.sqlite")
+        let reading = Reading(kind: .steps, startMs: 1000, endMs: 2000, value: 3)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data().write(to: folder)
+        let store = ReadingStore(file: file)
+        check((try? store.add([reading])) == nil, "nothing counts as stored while the file can't be opened")
+        try FileManager.default.removeItem(at: folder)
+        try store.add([reading])
+        check(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)), "the same store works once it can")
+        check(ReadingStore(file: file).notInAppleHealth(kinds: [.steps], limit: 9).map(\.reading) == [reading], "readings are still there after a restart")
+    }
+
     static func recovery() throws {
         check(Recovery.score(resting: 55, usual: 55, hoursAsleep: 8) == 85, "a usual night")
         check(Recovery.score(resting: 63, usual: 55, hoursAsleep: 5) < 40, "a high heart rate and little sleep")
@@ -89,7 +107,7 @@ struct Checks {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
         let today = calendar.date(from: DateComponents(year: 2027, month: 1, day: 10))!
-        let store = try ReadingStore(path: ":memory:")
+        let store = ReadingStore()
         func night(_ back: Int, from: Double, to: Double, rate: Double, sleep: Bool = true) throws {
             let day = calendar.date(byAdding: .day, value: -back, to: today)!
             func ms(_ hour: Double) -> Int64 { Int64((day.timeIntervalSince1970 + hour * 3600) * 1000) }
@@ -117,11 +135,11 @@ struct Checks {
         try night(-1, from: 0, to: 3, rate: 70, sleep: false)
         check(latest(tomorrow.addingTimeInterval(3 * 3600)).score == nil, "no score in the middle of the night")
         check(latest(tomorrow.addingTimeInterval(9 * 3600)).score == 10, "without sleep, the heart rate alone counts")
-        let short = try ReadingStore(path: ":memory:")
+        let short = ReadingStore()
         func at(_ hour: Double) -> Int64 { Int64((today.timeIntervalSince1970 + hour * 3600) * 1000) }
         try short.add([Reading(kind: .sleep, startMs: at(3), endMs: at(5), value: 1), Reading(kind: .sleep, startMs: at(14), endMs: at(16), value: 1)])
         check(Recovery.history(days: 1, store: short, now: noon, calendar: calendar)[0].hoursAsleep == 2, "a very short night still counts")
-        let nap = try ReadingStore(path: ":memory:")
+        let nap = ReadingStore()
         try nap.add([Reading(kind: .sleep, startMs: at(14), endMs: at(16), value: 1)])
         check(Recovery.history(days: 1, store: nap, now: noon, calendar: calendar)[0].hoursAsleep == nil, "a nap isn't a night")
     }

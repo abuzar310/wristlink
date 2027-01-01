@@ -4,6 +4,7 @@ import Foundation
 /// Made-up readings for screenshots in the simulator: launch with -demo 1, and -screen for another
 /// screen than the first, and -days for fewer than thirty. Not in the released app.
 enum Demo {
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: "demo") }
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
 
     static func applyIfAsked() -> Bool {
@@ -11,7 +12,7 @@ enum Demo {
             WatchLink.shared.pretend(.searching)
             return true
         }
-        guard UserDefaults.standard.bool(forKey: "demo") else { return false }
+        guard isOn else { return false }
         UserDefaults.standard.set(UUID().uuidString, forKey: "watchID")
         let minute: Int64 = 60_000
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)

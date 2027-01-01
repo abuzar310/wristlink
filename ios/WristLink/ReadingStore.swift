@@ -11,29 +11,47 @@ final class ReadingStore: @unchecked Sendable {
     }
 
     static let shared: ReadingStore = {
-        let folder = URL.applicationSupportDirectory
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // An unreadable file must not keep the app from opening
-        return (try? ReadingStore(path: folder.appending(path: "readings.sqlite").path())) ?? (try! ReadingStore(path: ":memory:"))
+        #if DEBUG
+        if Demo.isOn { return ReadingStore() }
+        #endif
+        return ReadingStore(file: URL.applicationSupportDirectory.appending(path: "readings.sqlite"))
     }()
 
+    private let file: URL?
     private let queue = DispatchQueue(label: "readings")
     private var db: OpaquePointer?
 
-    init(path: String) throws {
-        guard sqlite3_open(path, &db) == SQLITE_OK else { throw Failure(message: "The readings file won't open") }
-        try run("""
-            CREATE TABLE IF NOT EXISTS reading (
-              kind INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
-              health INTEGER NOT NULL DEFAULT 0, shortcut INTEGER NOT NULL DEFAULT 0,
-              UNIQUE (kind, start, stop))
-            """)
-        try run("""
-            CREATE TABLE IF NOT EXISTS workout_part (
-              field INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
-              UNIQUE (field, start, stop))
-            """)
+    /// Without a file everything stays in memory, which is for checks and the demo only.
+    init(file: URL? = nil) { self.file = file }
+
+    /// Opens the file when it's first needed. While that isn't possible, such as before the first
+    /// unlock after a restart, adding fails, so the watch keeps its readings. The next use tries again.
+    private func open() throws -> OpaquePointer {
+        if let db { return db }
+        if let file {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        var opened: OpaquePointer?
+        // percentEncoded: path() alone writes the space in "Application Support" as %20, and there is no such folder
+        guard sqlite3_open(file?.path(percentEncoded: false) ?? ":memory:", &opened) == SQLITE_OK, let opened,
+              sqlite3_exec(opened, Self.tables, nil, nil, nil) == SQLITE_OK else {
+            let message = String(cString: sqlite3_errmsg(opened))
+            sqlite3_close(opened)
+            throw Failure(message: message)
+        }
+        db = opened
+        return opened
     }
+
+    private static let tables = """
+        CREATE TABLE IF NOT EXISTS reading (
+          kind INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
+          health INTEGER NOT NULL DEFAULT 0, shortcut INTEGER NOT NULL DEFAULT 0,
+          UNIQUE (kind, start, stop));
+        CREATE TABLE IF NOT EXISTS workout_part (
+          field INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, value REAL NOT NULL,
+          UNIQUE (field, start, stop));
+        """
 
     deinit { sqlite3_close(db) }
 
@@ -130,6 +148,7 @@ final class ReadingStore: @unchecked Sendable {
     private func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
 
     private func prepare(_ sql: String, _ values: [Value]) throws -> OpaquePointer {
+        let db = try open()
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw Failure(message: String(cString: sqlite3_errmsg(db)))

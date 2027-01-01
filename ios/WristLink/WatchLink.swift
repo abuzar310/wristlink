@@ -82,7 +82,10 @@ final class WatchLink: NSObject {
     func refresh() {
         guard let central, central.state == .poweredOn, isSetUp, let watch else { return }
         if watch.state == .connected {
-            if status == .connected { pull() }
+            switch status {
+            case .connected, .problem: pull()
+            default: break
+            }
         } else if status != .searching && status != .pairing {
             central.connect(watch)
         }

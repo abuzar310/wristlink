@@ -28,6 +28,10 @@ open_with() { # name, seconds, arguments
 }
 open_with 01-welcome 25
 open_with 02-searching 8 -screen searching
+# As the real app, with a watch it knows but no readings: the readings file has to be there afterwards
+open_with 02-no-readings 10 -watchID 00000000-0000-0000-0000-000000000000
+FILE="$(xcrun simctl get_app_container "$DEVICE" $APP data)/Library/Application Support/readings.sqlite"
+ls -l "$FILE"; sqlite3 "$FILE" .tables
 # From here on with made-up readings, first only two days of them
 open_with 03-first-days-sample 15 -demo 1 -days 2
 open_with 03-today-sample 15 -demo 1
