@@ -58,9 +58,21 @@ enum Demo {
             }
         }
         try? ReadingStore.shared.add(readings, parts: parts, totals: totals)
+        PlanStore.shared.pretend(plans)
         WatchLink.shared.pretend(.connected)
         if screen == "health" || screen == "workouts-offer" { AppleHealth.shared.pretendOn() }
         return true
+    }
+
+    private static var plans: [Plan] {
+        func line(_ exercise: Exercise, _ sets: Int, _ reps: Int, _ kg: Double? = nil) -> Plan.Item {
+            Plan.Item(exercise: exercise.rawValue, sets: sets, reps: reps, kg: kg)
+        }
+        return [
+            Plan(name: "Push day", items: [line(.benchPress, 4, 10, 62.5), line(.inclinePress, 3, 12, 42.5), line(.lateralRaise, 3, 15, 7.5), line(.pushUp, 3, 15)]),
+            Plan(name: "Pull day", items: [line(.pullUp, 4, 8), line(.barbellRow, 4, 10, 50), line(.bicepsCurl, 3, 12, 12.5)]),
+            Plan(name: "Legs", items: [line(.squat, 5, 5, 80), line(.romanianDeadlift, 3, 10, 60)]),
+        ]
     }
 
     private static func workouts(midnight: Int64) -> [WorkoutPart] {

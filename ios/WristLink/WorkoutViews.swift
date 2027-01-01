@@ -45,6 +45,9 @@ struct WorkoutsView: View {
         #if DEBUG
         if Demo.screen == "workout", let first = ReadingStore.shared.workouts().first { _path = State(initialValue: NavigationPath([first])) }
         if Demo.screen == "strength" { _path = State(initialValue: NavigationPath([StrengthPage.lift(Exercise.benchPress.rawValue)])) }
+        if Demo.screen?.hasPrefix("plan-") == true, let first = PlanStore.shared.plans.first {
+            _path = State(initialValue: NavigationPath([PlanPage.plan(first.id)]))
+        }
         #endif
     }
 
@@ -63,9 +66,11 @@ struct WorkoutsView: View {
                                 Text("On the watch, open Workout and pick one. It shows here when the watch and this iPhone are together.")
                             }
                         }
+                        PlansCard(add: newPlan)
                     } else {
                         if health.state == .on && health.workouts == .notAsked { HealthOffer() }
                         WeekCard(workouts: workouts)
+                        PlansCard(add: newPlan)
                         let lifts = Strength.lifts(workouts)
                         if !lifts.isEmpty { StrengthCard(lifts: lifts) }
                         Text("History").font(.title3.bold()).padding(.top, 8).padding(.leading, 4)
@@ -78,14 +83,27 @@ struct WorkoutsView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Workouts")
-            .navigationDestination(for: Workout.self) { WorkoutView(workout: $0) }
+            .navigationDestination(for: Workout.self) { workout in
+                WorkoutView(workout: workout) { path.append(PlanPage.plan($0)) }
+            }
             .navigationDestination(for: StrengthPage.self) { page in
                 switch page {
                 case .all: StrengthView()
                 case .lift(let exercise): LiftView(exercise: exercise)
                 }
             }
+            .navigationDestination(for: PlanPage.self) { page in
+                switch page {
+                case .plan(let id): PlanView(id: id)
+                }
+            }
         }
+    }
+
+    private func newPlan() {
+        let plan = Plan()
+        PlanStore.shared.save(plan)
+        path.append(PlanPage.plan(plan.id))
     }
 }
 
@@ -201,6 +219,8 @@ private struct WorkoutRow: View {
 /// Everything about one workout.
 struct WorkoutView: View {
     let workout: Workout
+    /// Shows a plan that was just made from this workout.
+    let openPlan: (Plan.ID) -> Void
 
     var body: some View {
         let heart = ReadingStore.shared.readings(.heartRate, in: DateInterval(start: workout.start, end: workout.end))
@@ -239,9 +259,25 @@ struct WorkoutView: View {
                     }
                 }
             }
+            if Plan(repeating: workout, name: "") != nil {
+                let room = PlanStore.shared.hasRoom
+                Section {
+                    Button("Make a Plan From This Workout", action: makePlan).disabled(!room)
+                } footer: {
+                    Text(room ? "Its exercises, with their sets and weights, become a plan the watch can lead you through next time."
+                         : "The watch keeps twelve plans, and there are twelve. Delete one to make another.")
+                }
+            }
         }
         .navigationTitle(workout.kind.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func makePlan() {
+        let name = "\(workout.start.formatted(.dateTime.weekday(.wide))) workout"
+        guard let plan = Plan(repeating: workout, name: name) else { return }
+        PlanStore.shared.save(plan)
+        openPlan(plan.id)
     }
 
     private func zone(_ index: Int, _ seconds: Double) -> some View {

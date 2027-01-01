@@ -1,5 +1,7 @@
 package com.abuzar.wristlink.health
 
+import com.abuzar.wristlink.workout.PlanCodec
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -19,11 +21,20 @@ import java.util.zip.CRC32
  *                                   the highest now: the numbers left out in between can't be used.
  *   0x02 ACK  [batch u8][count u16] stored safely: delete them and send the next batch
  *   0x03 SCORE [percent u8][day i32] the recovery for a day, counted from 1970
+ *   0x04 PLANS [transfer u8][bytes] a piece of the workout plans ([PlanCodec] has their layout), cut to
+ *                                   fit one write. Pieces with the same transfer number follow each other.
+ *   0x05 PLANS_END [transfer u8][length u16][crc32 u32 over all the pieces]
+ *                                   that was all: keep them in place of the plans here, then say PLANS_STATE
  * Watch to iPhone (DATA, notifications):
  *   0x10 RECORDS [batch u8][records, 21 bytes each]
  *   0x11 END     [batch u8][count u16][crc32 u32 over the batch's record bytes]
  *   0x12 EMPTY   [batch u8]         nothing (more) waiting
  *   0x13 HINT    [batch u8]         new readings are waiting
+ *   0x14 PLANS_STATE [crc32 u32]    the checksum of the plans kept here, 0 for none. Said after every
+ *                                   PLANS_END, and once each time the iPhone app connects, before the
+ *                                   answer to its first PULL. That is how the iPhone app knows whether to
+ *                                   send its plans, and that this app takes them: versions before plans
+ *                                   never say it, and ignore PLANS.
  */
 object HealthLinkProtocol {
     val SERVICE: UUID = UUID.fromString("521b7443-b550-4dd7-849e-a08623dd0301")
@@ -34,11 +45,14 @@ object HealthLinkProtocol {
     const val PULL: Byte = 0x01
     const val ACK: Byte = 0x02
     const val SCORE: Byte = 0x03
+    const val PLANS: Byte = 0x04
+    const val PLANS_END: Byte = 0x05
 
     const val RECORDS: Byte = 0x10
     const val END: Byte = 0x11
     const val EMPTY: Byte = 0x12
     const val HINT: Byte = 0x13
+    const val PLANS_STATE: Byte = 0x14
 
     private const val HEADER = 2
 
@@ -59,5 +73,46 @@ object HealthLinkProtocol {
         val end = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .put(END).put(batch).putShort(records.size.toShort()).putInt(crc.value.toInt()).array()
         return frames + end
+    }
+
+    fun plansState(crc: Long): ByteArray =
+        ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).put(PLANS_STATE).putInt(crc.toInt()).array()
+}
+
+/** Puts the pieces of the plans back together as they come from the iPhone app. */
+class PlanTransfer {
+    private var transfer = -1
+    private var tooLong = false
+    private val bytes = ByteArrayOutputStream()
+
+    /** A PLANS command. */
+    fun piece(command: ByteArray) {
+        if (command.size < 2) return
+        val number = command[1].toInt() and 0xFF
+        if (number != transfer) {
+            transfer = number
+            tooLong = false
+            bytes.reset()
+        }
+        // More than plans can take up isn't plans, and needn't be kept to know that
+        if (bytes.size() + command.size - 2 > PlanCodec.MAX_BYTES) tooLong = true
+        else bytes.write(command, 2, command.size - 2)
+    }
+
+    /**
+     * A PLANS_END command: all the bytes, or null if a piece went missing or got damaged. The next
+     * transfer starts afresh either way.
+     */
+    fun end(command: ByteArray): ByteArray? {
+        val whole = bytes.toByteArray()
+        val ours = command.size >= 8 && !tooLong && (command[1].toInt() and 0xFF) == transfer
+        transfer = -1
+        tooLong = false
+        bytes.reset()
+        if (!ours) return null
+        val sizes = ByteBuffer.wrap(command, 2, 6).order(ByteOrder.LITTLE_ENDIAN)
+        val length = sizes.short.toInt() and 0xFFFF
+        val crc = sizes.int.toLong() and 0xFFFFFFFFL
+        return whole.takeIf { it.size == length && PlanCodec.crc(it) == crc }
     }
 }

@@ -50,6 +50,17 @@ enum Exercise: Int, CaseIterable {
 
     /// A newer watch app may know exercises this app doesn't have a name for yet.
     static func title(_ number: Int) -> String { Exercise(rawValue: number)?.title ?? "Exercise \(number)" }
+
+    /// By muscle, as the watch's own picker groups them (Muscle in its Workout.kt).
+    static let groups: [(name: String, exercises: [Exercise])] = [
+        ("Chest", [.benchPress, .inclinePress, .chestFly, .pushUp, .dip]),
+        ("Back", [.pullUp, .latPulldown, .barbellRow, .seatedRow, .deadlift]),
+        ("Legs", [.squat, .legPress, .lunge, .legExtension, .legCurl, .romanianDeadlift, .hipThrust, .calfRaise]),
+        ("Shoulders", [.shoulderPress, .lateralRaise, .facePull, .shrug]),
+        ("Arms", [.bicepsCurl, .hammerCurl, .tricepsPushdown, .skullCrusher]),
+        ("Core", [.crunch, .legRaise]),
+        ("Other", [.other]),
+    ]
 }
 
 /// One set of a strength workout.

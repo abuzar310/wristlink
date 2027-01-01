@@ -59,6 +59,7 @@ import com.abuzar.wristlink.ui.theme.Sys
 import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.Exercise
 import com.abuzar.wristlink.workout.Muscle
+import com.abuzar.wristlink.workout.Plan
 import com.abuzar.wristlink.workout.Workout
 import com.abuzar.wristlink.workout.WorkoutKind
 import com.abuzar.wristlink.workout.WorkoutSet
@@ -75,12 +76,14 @@ data class Today(
     val recovery: Int? = null
 )
 
-/** Today's goals on top, and what can be started below. */
+/** Today's goals on top, and what can be started below: the plans from the iPhone app first. */
 @Composable
 fun WorkoutMenu(
     today: Today,
     problem: String? = null,
+    plans: List<Plan> = emptyList(),
     onStart: (WorkoutKind) -> Unit = {},
+    onPlan: (Plan) -> Unit = {},
     onHistory: () -> Unit = {},
     onGoals: () -> Unit = {}
 ) {
@@ -102,6 +105,13 @@ fun WorkoutMenu(
             }
             item { ListRow("Recovery $it%", "$advice. ${Effort.target(it).text}.", icon = R.drawable.ic_notif_health, tint = color) }
         }
+        if (plans.isNotEmpty()) {
+            item { SectionLabel("Your plans") }
+            for (plan in plans) {
+                item { ListRow(plan.title, plan.summary, icon = R.drawable.ic_check, tint = Sys.Indigo, onClick = { onPlan(plan) }) }
+            }
+            item { SectionLabel("Without a plan") }
+        }
         for (kind in WorkoutKind.entries) {
             item { ListRow(kind.title, icon = R.drawable.ic_workout, tint = Sys.Green, onClick = { onStart(kind) }) }
         }
@@ -109,6 +119,7 @@ fun WorkoutMenu(
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
         item { Footnote("Steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app, and the effort to aim for goes by it.") }
         item { Footnote("When you note a set, hold − or + to change the weight by 10 kg.") }
+        if (plans.isEmpty()) item { Footnote("Plans you make in the iPhone app show up here, and lead you through a workout set by set.") }
     }
 }
 
@@ -163,18 +174,29 @@ fun ActiveWorkoutScreen(
                 color = Sys.Secondary
             )
             val target = state.target
-            Text(
-                // With a target it's the whole day's effort, which is what the target is for
-                if (target == null) "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f".format(Effort.score(state.load))
-                else "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f/%d".format(state.dayEffort, target.tellAt.toInt()),
-                style = MaterialTheme.typography.caption1,
-                color = when {
-                    target == null || !state.targetReached -> Color.White
-                    target.from > 0 -> Sys.Green
-                    else -> Sys.Orange
-                },
-                modifier = Modifier.padding(top = 2.dp)
-            )
+            val plan = state.plan
+            // With a target it's the whole day's effort, which is what the target is for
+            val burned = if (target == null) "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f".format(Effort.score(state.load))
+            else "${state.calories?.toInt() ?: "--"} kcal · Effort %.1f/%d".format(state.dayEffort, target.tellAt.toInt())
+            val burnedColor = when {
+                target == null || !state.targetReached -> Color.White
+                target.from > 0 -> Sys.Green
+                else -> Sys.Orange
+            }
+            if (plan != null) {
+                // The plan's next set keeps this line, working or resting; the calories go one down
+                val next = plan.next(state.sets)
+                Text(
+                    next?.text ?: "Plan done · ${state.sets.size} sets",
+                    style = MaterialTheme.typography.caption1.copy(fontFeatureSettings = "tnum"),
+                    color = if (next != null) Sys.Green else Sys.Secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 22.dp, top = 2.dp, end = 22.dp)
+                )
+            } else {
+                Text(burned, style = MaterialTheme.typography.caption1, color = burnedColor, modifier = Modifier.padding(top = 2.dp))
+            }
             if (restMs > 0) {
                 Text(
                     "Rest ${formatDuration(restMs + 999)} · Skip",
@@ -182,6 +204,8 @@ fun ActiveWorkoutScreen(
                     color = Sys.Orange,
                     modifier = Modifier.clip(CircleShape).clickable(onClick = onSkipRest).padding(horizontal = 10.dp, vertical = 2.dp)
                 )
+            } else if (plan != null) {
+                Text(burned, style = MaterialTheme.typography.caption1, color = burnedColor, modifier = Modifier.padding(vertical = 2.dp))
             } else if (state.kind.hasSets) {
                 Text(
                     when (state.sets.size) {
@@ -243,13 +267,15 @@ fun SetScreen(
     firstReps: Int,
     firstKg: Double,
     restSeconds: Int,
+    /** Where a plan is with this exercise, such as "set 2/4", instead of the workout's count of sets. */
+    planned: String? = null,
     onExercise: () -> Unit = {},
     onSave: (WorkoutSet) -> Unit = {},
     onCancel: () -> Unit = {}
 ) {
-    var reps by remember { mutableIntStateOf(firstReps) }
-    // Another exercise brings the weight it was last done with
-    var kg by remember(exercise) { mutableDoubleStateOf(firstKg) }
+    // Another exercise brings the weight it was last done with, or what the plan says
+    var reps by remember(exercise, firstReps) { mutableIntStateOf(firstReps) }
+    var kg by remember(exercise, firstKg) { mutableDoubleStateOf(firstKg) }
     Column(
         Modifier.fillMaxSize().background(Color.Black).padding(top = 16.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -272,7 +298,7 @@ fun SetScreen(
             onLessHold = { kg = (kg - KG_JUMP).coerceAtLeast(0.0) }, onMoreHold = { kg = (kg + KG_JUMP).coerceAtMost(KG_MAX) }
         )
         StepRow(
-            value = "$reps", unit = "reps · set $number", width = 180.dp,
+            value = "$reps", unit = "reps · ${planned ?: "set $number"}", width = 180.dp,
             lessLabel = "One rep less", moreLabel = "One rep more",
             onLess = { if (reps > 1) reps-- }, onMore = { if (reps < 100) reps++ }
         )
@@ -357,7 +383,7 @@ fun ReplaceWorkoutScreen(onStart: () -> Unit = {}, onCancel: () -> Unit = {}) {
 }
 
 @Composable
-fun WorkoutSummary(workout: Workout, onDone: () -> Unit = {}) {
+fun WorkoutSummary(workout: Workout, plan: Plan? = null, onDone: () -> Unit = {}) {
     WatchList {
         item { ScreenTitle(workout.kind.title) }
         item {
@@ -367,6 +393,16 @@ fun WorkoutSummary(workout: Workout, onDone: () -> Unit = {}) {
                     Text("%.1f".format(workout.effort), style = MaterialTheme.typography.display3)
                     Text("Effort", style = MaterialTheme.typography.caption3, color = Sys.Secondary)
                 }
+            }
+        }
+        if (plan != null) {
+            val did = plan.setsDone(workout.sets)
+            item {
+                ListRow(
+                    plan.title,
+                    if (did >= plan.totalSets) "All ${plan.totalSets} planned sets done" else "$did of ${plan.totalSets} planned sets done",
+                    icon = R.drawable.ic_check, tint = if (did >= plan.totalSets) Sys.Green else Sys.Indigo
+                )
             }
         }
         item { ValueRow("Time", formatDuration(workout.durationMs)) }

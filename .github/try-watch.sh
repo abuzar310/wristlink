@@ -92,13 +92,46 @@ if [ -n "$INDEX" ]; then
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history; do
+for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history workout-plan workout-plan-rest workout-plan-long workout-plan-done workout-plan-set workout-summary-plan; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done
 # Further down the sample summary: the sets by exercise
 adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen workout-summary >/dev/null; sleep 2
 for _ in 1 2 3; do adb shell input swipe 220 330 220 80 1000; done; shot 10-sample-workout-summary-sets 2
+# The plans in the menu are below the rings
+adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen workout-menu-plans >/dev/null; sleep 2
+adb shell input swipe 220 330 220 120 1000; shot 10-sample-workout-menu-plans 2
+# A workout that follows a plan, for real: the plans are put where the iPhone app's would be, then the
+# screens are the app's own. Each step has to say where the plan is.
+on_screen() { # Looks further down too
+  for _ in 1 2 3 4; do
+    timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    if adb shell cat /sdcard/ui.xml | grep -q "$1"; then return 0; fi
+    adb shell input swipe 220 330 220 170 300; sleep 1
+  done
+  echo "::error::\"$1\" isn't on the screen"; FAILED=1
+}
+for p in BODY_SENSORS ACTIVITY_RECOGNITION POST_NOTIFICATIONS BODY_SENSORS_BACKGROUND; do
+  adb shell pm grant $APP.debug android.permission.$p || echo "not granted: $p"
+done
+adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen plans-live >/dev/null; sleep 2
+adb shell am start -W -n $APP.debug/$APP.ui.WorkoutActivity >/dev/null; sleep 5
+tap_text "Push day"; shot 13-plan-running 25
+on_screen "Bench press 1/4"
+tap_text "Set done"; shot 13-plan-set
+on_screen "Bench press"; on_screen "62.5"; on_screen "set 1/4"
+tap_text "Save, rest 1:30"; shot 13-plan-rest
+on_screen "Bench press 2/4"
+for _ in 2 3 4; do tap_text "Set done"; sleep 1; tap_text "Save, rest 1:30"; sleep 2; done
+on_screen "Incline press 1/3"
+tap_text "Set done"; shot 13-plan-set-next
+on_screen "Incline press"; on_screen "42.5"; on_screen "set 1/3"
+tap_text "Cancel"; sleep 1
+tap_text "Pause"; sleep 3
+tap_text "End workout"; shot 13-plan-summary 7
+adb shell input swipe 220 330 220 120 1000; shot 13-plan-summary-down 2
+on_screen "4 of 13 planned sets done"
 adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"

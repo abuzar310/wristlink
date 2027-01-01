@@ -4,12 +4,12 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
 
 - **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
   services iOS has built in (ANCS and AMS). A workout mode with heart rate zones, an effort score, and sets noted
-  with their exercise and weight. A Today tile with steps, calories, effort and recovery. Based on
-  [WatchBridge](https://github.com/WasThatRudy/watchbridge).
+  with their exercise and weight, which can follow a plan from the iPhone app set by set. A Today tile with steps,
+  calories, effort and recovery. Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
 - **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and
   workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
-  of every exercise. It copies the readings and the workouts (not the calories) to Apple Health where the app's
-  signature allows it.
+  of every exercise. Workout plans are written here (exercise, sets, reps, weight) and sent to the watch. It copies
+  the readings and the workouts (not the calories) to Apple Health where the app's signature allows it.
 - **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, on the user's own Claude
   API key. See [What leaves the iPhone](#what-leaves-the-iphone).
 
@@ -45,7 +45,9 @@ WatchBridge, the base of the watch app, was tested by its authors on a Galaxy Wa
 The watch is the Bluetooth server for health readings; `HealthLinkProtocol.kt` describes the messages and
 `ios/WristLink/Protocol.swift` mirrors it. Both sides test against the same bytes. Readings leave the watch only after
 the iPhone has confirmed it stored them. When it asks, the iPhone app says which record types it knows, and the watch
-keeps the others: an app can confirm only what it can store.
+keeps the others: an app can confirm only what it can store. Workout plans go the other way, in pieces with a
+checksum, and the watch answers with the checksum of the plans it keeps, so the iPhone app sends them only when they
+differ and knows when a watch app is too old to take them.
 
 ## What leaves the iPhone
 

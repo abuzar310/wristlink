@@ -26,6 +26,24 @@ enum LinkProtocol {
         let n = UInt16(clamping: count)
         return Data([0x02, batch, UInt8(n & 0xFF), UInt8(n >> 8)])
     }
+
+    /// The writes that carry the plans' bytes (PlanCode makes those) to the watch: pieces that each fit
+    /// one write, then the end with their length and checksum. The watch answers the end by saying
+    /// which plans it keeps now.
+    static func plans(_ bytes: [UInt8], transfer: UInt8, maxWrite: Int) -> [Data] {
+        let step = max(1, min(maxWrite, 182) - 2)
+        var writes = stride(from: 0, to: bytes.count, by: step).map { at -> Data in
+            var piece: [UInt8] = [0x04, transfer]
+            piece += bytes[at..<min(at + step, bytes.count)]
+            return Data(piece)
+        }
+        let n = UInt16(clamping: bytes.count)
+        let crc = CRC32.of(bytes)
+        var end: [UInt8] = [0x05, transfer, UInt8(n & 0xFF), UInt8(n >> 8)]
+        end += (0..<4).map { UInt8(truncatingIfNeeded: crc >> (8 * UInt32($0))) }
+        writes.append(Data(end))
+        return writes
+    }
 }
 
 struct Reading: Equatable {
@@ -110,6 +128,8 @@ struct FrameAssembler {
         case hint
         /// Something went missing: ask again.
         case damaged
+        /// The checksum of the plans the watch keeps, 0 for none. Only a watch app that takes plans says it.
+        case plans(UInt32)
     }
 
     private var batch: UInt8?
@@ -147,6 +167,10 @@ struct FrameAssembler {
             return .empty
         case 0x13:
             return .hint
+        case 0x14:
+            // Not a part of a batch, and may come in the middle of one: what is collected stays
+            guard f.count >= 5 else { return nil }
+            return .plans(UInt32(f[1]) | UInt32(f[2]) << 8 | UInt32(f[3]) << 16 | UInt32(f[4]) << 24)
         default:
             return nil
         }

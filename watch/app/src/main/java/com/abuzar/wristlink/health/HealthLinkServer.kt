@@ -60,6 +60,11 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private var outstanding: List<HealthDb.Pending> = emptyList()
     private var maxFrame = 0
     private var lastHintAt = 0L
+    private val planTransfer = PlanTransfer()
+
+    /** Whether the iPhone app has been told, since it connected, which plans are kept here. */
+    @Volatile
+    private var plansReported = false
 
     private val _appConnected = MutableStateFlow(false)
 
@@ -131,6 +136,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     }
 
     private fun setPhone(device: BluetoothDevice?) {
+        if (device != null) plansReported = false
         phone = device
         _appConnected.value = device != null
         if (device == null) sent.release() // Don't leave a send waiting for a phone that's gone
@@ -180,6 +186,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
             command.size >= 3 && command[0] == HealthLinkProtocol.PULL -> {
                 maxFrame = u16(1)
                 db.highestType = if (command.size >= 4) command[3] else HealthRecord.TYPE_SLEEP
+                if (!plansReported) plansReported = reportPlans()
                 sendNextBatch()
             }
             command.size >= 4 && command[0] == HealthLinkProtocol.ACK -> {
@@ -195,8 +202,17 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
                     TodayTileService.requestUpdate(context)
                 }
             }
+            command.size >= 2 && command[0] == HealthLinkProtocol.PLANS -> planTransfer.piece(command)
+            command.size >= 8 && command[0] == HealthLinkProtocol.PLANS_END -> {
+                val plans = planTransfer.end(command)
+                if (plans == null || !WorkoutStore(context).setPlans(plans)) Log.w(TAG, "The plans didn't arrive whole")
+                // Said either way: after a failure it still names the old plans, so the iPhone app knows
+                reportPlans()
+            }
         }
     }
+
+    private fun reportPlans(): Boolean = send(HealthLinkProtocol.plansState(WorkoutStore(context).plansCrc()))
 
     private val callback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {

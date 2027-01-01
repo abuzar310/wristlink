@@ -1,16 +1,20 @@
 package com.abuzar.wristlink.health
 
 import com.abuzar.wristlink.workout.Exercise
+import com.abuzar.wristlink.workout.PlanCodec
 import com.abuzar.wristlink.workout.Workout
 import com.abuzar.wristlink.workout.WorkoutKind
 import com.abuzar.wristlink.workout.WorkoutSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class HealthLinkTest {
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+    private fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     /** The same bytes are checked in the iPhone app's ProtocolChecks.swift. Change both together. */
     @Test
@@ -89,6 +93,47 @@ class HealthLinkTest {
             HealthLinkProtocol.frames(4, listOf(day), 182)!!.map(::hex)
         )
         assertEquals(HealthRecord.TYPE_DAY_CALORIES, HealthRecord.HIGHEST_TYPE)
+    }
+
+    /** The same writes as in ProtocolChecks.swift, which makes them from the same plans. */
+    @Test
+    fun `plans come in pieces, and count only when all of them are right`() {
+        val pieces = listOf(
+            "040501020850757368206461790301040a580202030ca90104030f00000e4c65677320e280932068",
+            "040565617679020b0505e8034d0208c800"
+        ).map(::bytes)
+        val end = bytes("050535007cd900f9")
+        val transfer = PlanTransfer()
+
+        pieces.forEach(transfer::piece)
+        val whole = transfer.end(end)!!
+        assertEquals(
+            "01020850757368206461790301040a580202030ca90104030f00000e4c65677320e28093206865617679020b0505e8034d0208c800",
+            hex(whole)
+        )
+        assertEquals(listOf("Push day", "Legs \u2013 heavy"), PlanCodec.decode(whole)!!.map { it.name })
+
+        assertNull("an end with nothing before it", transfer.end(end))
+        transfer.piece(pieces[0])
+        assertNull("a piece missing", transfer.end(end))
+        pieces.forEach(transfer::piece)
+        assertNull("the end of another transfer", transfer.end(bytes("050635007cd900f9")))
+        pieces.forEach(transfer::piece)
+        assertNull("a wrong checksum", transfer.end(bytes("050535007cd900f8")))
+        // A transfer that was broken off doesn't spoil the one after it
+        transfer.piece(bytes("0404ffff"))
+        pieces.forEach(transfer::piece)
+        assertEquals(hex(whole), hex(transfer.end(end)!!))
+
+        // More than plans can take up isn't kept, even when its own end matches it
+        val much = ByteArray(20 * 180)
+        repeat(20) { transfer.piece(byteArrayOf(HealthLinkProtocol.PLANS, 9) + ByteArray(180)) }
+        val endOfMuch = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .put(HealthLinkProtocol.PLANS_END).put(9.toByte()).putShort(much.size.toShort()).putInt(PlanCodec.crc(much).toInt()).array()
+        assertNull(transfer.end(endOfMuch))
+
+        assertEquals("147cd900f9", hex(HealthLinkProtocol.plansState(4177582460L)))
+        assertEquals("1400000000", hex(HealthLinkProtocol.plansState(0)))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.abuzar.wristlink.workout
 
 import android.content.Context
+import android.util.Base64
 import com.abuzar.wristlink.health.HealthDb
 import com.abuzar.wristlink.settings.SettingsManager
 import org.json.JSONArray
@@ -9,7 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Finished workouts, the one in progress, today's totals and the goals. All stays on the watch. */
+/** Finished workouts, the one in progress, today's totals, the goals and the plans. All stays on the watch. */
 class WorkoutStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("wristlink_workouts", Context.MODE_PRIVATE)
@@ -37,6 +38,37 @@ class WorkoutStore(context: Context) {
         }
         edit.apply()
     }
+
+    /** The plans made in the iPhone app, in its order. */
+    fun plans(): List<Plan> = plansBytes()?.let(PlanCodec::decode).orEmpty()
+
+    /** What the iPhone app is told the watch holds: the checksum of the plans as it sent them, 0 for none. */
+    fun plansCrc(): Long = plansBytes()?.let(PlanCodec::crc) ?: 0
+
+    /** Takes the iPhone app's plans in place of the ones here. False for bytes that aren't plans, which changes nothing. */
+    fun setPlans(bytes: ByteArray): Boolean {
+        val plans = PlanCodec.decode(bytes) ?: return false
+        prefs.edit().apply {
+            if (plans.isEmpty()) remove(KEY_PLANS) else putString(KEY_PLANS, Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }.apply()
+        return true
+    }
+
+    private fun plansBytes(): ByteArray? =
+        prefs.getString(KEY_PLANS, null)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
+
+    /**
+     * The plan the workout in progress follows, as it was when the workout started: the iPhone app may
+     * send other plans meanwhile, and Wear OS may stop this app in the middle.
+     */
+    var activePlan: Plan?
+        get() = prefs.getString(KEY_ACTIVE_PLAN, null)?.let {
+            runCatching { PlanCodec.decode(Base64.decode(it, Base64.NO_WRAP))?.firstOrNull() }.getOrNull()
+        }
+        set(value) = prefs.edit().apply {
+            if (value == null) remove(KEY_ACTIVE_PLAN)
+            else putString(KEY_ACTIVE_PLAN, Base64.encodeToString(PlanCodec.encode(listOf(value)), Base64.NO_WRAP))
+        }.apply()
 
     /** Newest first. */
     fun workouts(): List<Workout> {
@@ -153,6 +185,8 @@ class WorkoutStore(context: Context) {
         const val KEY_STEPS = "steps"
         const val KEY_CALORIES = "calories"
         const val KEY_RECENT = "recent_exercises"
+        const val KEY_PLANS = "plans"
+        const val KEY_ACTIVE_PLAN = "active_plan"
         const val KEY_KG = "kg_"
         const val RECENT = 4
 

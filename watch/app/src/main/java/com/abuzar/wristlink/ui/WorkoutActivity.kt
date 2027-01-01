@@ -37,6 +37,7 @@ import com.abuzar.wristlink.ui.screens.WorkoutMenu
 import com.abuzar.wristlink.ui.screens.WorkoutSummary
 import com.abuzar.wristlink.ui.theme.WristLinkTheme
 import com.abuzar.wristlink.workout.Effort
+import com.abuzar.wristlink.workout.Plan
 import com.abuzar.wristlink.workout.WorkoutKind
 import com.abuzar.wristlink.workout.WorkoutService
 import com.abuzar.wristlink.workout.WorkoutState
@@ -47,15 +48,18 @@ import kotlinx.coroutines.launch
 /** The "Workout" launcher icon. The screen may go off during a workout: the service records on. */
 class WorkoutActivity : ComponentActivity() {
 
-    private var wanted: WorkoutKind? = null
+    /** What to start, and the plan to follow if one was picked. */
+    private data class Wanted(val kind: WorkoutKind, val plan: Plan?)
+
+    private var wanted: Wanted? = null
 
     /** Asks before it ends a workout that another app is recording. */
-    private var replacing by mutableStateOf<WorkoutKind?>(null)
+    private var replacing by mutableStateOf<Wanted?>(null)
     private var denied by mutableStateOf(false)
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         denied = !allowed()
-        if (!denied) wanted?.let(::begin)
+        if (!denied) wanted?.let { begin(it.kind, it.plan) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,11 +72,11 @@ class WorkoutActivity : ComponentActivity() {
                 val replace = replacing
                 when {
                     state.phase != WorkoutState.Phase.NONE -> Active(state)
-                    done != null -> WorkoutSummary(done) { WorkoutService.finished.value = null }
+                    done != null -> WorkoutSummary(done, WorkoutService.finishedPlan) { WorkoutService.finished.value = null }
                     replace != null -> ReplaceWorkoutScreen(
                         onStart = {
                             replacing = null
-                            WorkoutService.start(this, replace)
+                            WorkoutService.start(this, replace.kind, replace.plan)
                         },
                         onCancel = { replacing = null }
                     )
@@ -85,15 +89,16 @@ class WorkoutActivity : ComponentActivity() {
     private fun allowed() = HealthRecorder.has(this, Manifest.permission.BODY_SENSORS) &&
         HealthRecorder.has(this, Manifest.permission.ACTIVITY_RECOGNITION)
 
-    private fun begin(kind: WorkoutKind) {
-        wanted = kind
+    private fun begin(kind: WorkoutKind, plan: Plan? = null) {
+        val asked = Wanted(kind, plan)
+        wanted = asked
         if (!allowed()) {
             permissions.launch(HealthRecorder.PERMISSIONS)
             return
         }
         lifecycleScope.launch {
-            if (WorkoutService.otherAppIsRecording(this@WorkoutActivity)) replacing = kind
-            else WorkoutService.start(this@WorkoutActivity, kind)
+            if (WorkoutService.otherAppIsRecording(this@WorkoutActivity)) replacing = asked
+            else WorkoutService.start(this@WorkoutActivity, kind, plan)
         }
     }
 
@@ -111,7 +116,9 @@ class WorkoutActivity : ComponentActivity() {
                 val today = remember(resumes) { today(store) }
                 WorkoutMenu(
                     today, problem,
-                    onStart = ::begin,
+                    plans = remember(resumes) { store.plans() },
+                    onStart = { begin(it) },
+                    onPlan = { begin(WorkoutKind.STRENGTH, it) },
                     onHistory = { nav.navigate("history") },
                     onGoals = { nav.navigate("goals") }
                 )
@@ -132,8 +139,9 @@ class WorkoutActivity : ComponentActivity() {
         val store = remember { WorkoutStore(context) }
         var addingSet by remember { mutableStateOf(false) }
         var picking by remember { mutableStateOf(false) }
-        // The next set is of what the last one was, until another exercise is picked
+        // The next set is of what the last one was, until another exercise is picked. A plan says what it is instead.
         var exercise by remember { mutableStateOf(state.sets.lastOrNull()?.exercise ?: store.recentExercises().firstOrNull()) }
+        val next = state.plan?.next(state.sets)
         BackHandler(enabled = addingSet || picking) { if (picking) picking = false else addingSet = false }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var restMs by remember { mutableLongStateOf(RestTimer.remainingMs(context)) }
@@ -154,11 +162,14 @@ class WorkoutActivity : ComponentActivity() {
                 picking = false
             }
         } else if (addingSet) {
+            // The plan's reps and weight, for as long as the set is of the exercise the plan asks for
+            val planned = next?.takeIf { it.item.exercise == exercise }
             SetScreen(
                 number = state.sets.size + 1,
                 exercise = exercise,
-                firstReps = remember { store.lastReps },
-                firstKg = remember(exercise) { store.lastKg(exercise) },
+                firstReps = remember(planned) { planned?.item?.reps ?: store.lastReps },
+                firstKg = remember(exercise, planned) { planned?.item?.kg?.takeIf { it > 0 } ?: store.lastKg(exercise) },
+                planned = planned?.let { "set ${it.number}/${it.item.sets}" },
                 restSeconds = remember { RestTimer.lastDurationSeconds(context) },
                 onExercise = { picking = true },
                 onSave = { set ->
@@ -176,7 +187,10 @@ class WorkoutActivity : ComponentActivity() {
                 onPause = { WorkoutService.pause(context) },
                 onResume = { WorkoutService.resume(context) },
                 onEnd = { WorkoutService.end(context) },
-                onSet = { addingSet = true },
+                onSet = {
+                    next?.let { exercise = it.item.exercise }
+                    addingSet = true
+                },
                 onSkipRest = {
                     RestTimer.cancel(context)
                     restMs = 0

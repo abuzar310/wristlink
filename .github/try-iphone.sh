@@ -52,6 +52,10 @@ open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer
 # Apple Health turned on before workouts could be copied: the screen and the card that ask for them
 open_with 19-health-sample 8 -demo 1 -screen health
 open_with 20-workouts-offer-sample 8 -demo 1 -screen workouts-offer
+# A plan, one of its lines, and the list of exercises to add from
+open_with 21-plan-sample 8 -demo 1 -screen plan-open
+open_with 22-plan-line-sample 8 -demo 1 -screen plan-item
+open_with 23-plan-exercise-sample 8 -demo 1 -screen plan-exercise
 xcrun simctl ui "$DEVICE" appearance dark
 open_with 07-today-dark-sample 8 -demo 1
 open_with 08-watch-dark-sample 8 -demo 1 -screen watch

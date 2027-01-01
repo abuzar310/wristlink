@@ -55,6 +55,8 @@ data class WorkoutState(
     val zoneMs: List<Long> = List(5) { 0L },
     val load: Double = 0.0,
     val sets: List<WorkoutSet> = emptyList(),
+    /** What the workout follows, if it was started from a plan. */
+    val plan: Plan? = null,
     /** The load of today's earlier workouts: the target is for the whole day. */
     val loadBefore: Double = 0.0,
     /** From today's recovery, or null while the iPhone app hasn't sent one. */
@@ -104,9 +106,17 @@ class WorkoutService : Service() {
         /** The workout that just ended, for its summary. */
         val finished = MutableStateFlow<Workout?>(null)
 
-        fun start(context: Context, kind: WorkoutKind) {
+        /** The plan that workout followed. Set before [finished] is. */
+        @Volatile
+        var finishedPlan: Plan? = null
+            private set
+
+        fun start(context: Context, kind: WorkoutKind, plan: Plan? = null) {
             if (_state.value.phase != WorkoutState.Phase.NONE) return
-            _state.value = WorkoutState(WorkoutState.Phase.STARTING, kind)
+            val followed = plan.takeIf { kind.hasSets }
+            // Kept aside for the whole workout: the service reads it when it starts, and again if Wear OS stops the app
+            WorkoutStore(context).activePlan = followed
+            _state.value = WorkoutState(WorkoutState.Phase.STARTING, kind, plan = followed)
             context.startForegroundService(intent(context, ACTION_START).putExtra(EXTRA_KIND, kind.name))
         }
 
@@ -189,7 +199,10 @@ class WorkoutService : Service() {
             )
             val types = wanted.intersect(capabilities.getExerciseTypeCapabilities(type).supportedDataTypes)
             _state.value = withTarget(
-                WorkoutState(WorkoutState.Phase.STARTING, kind, System.currentTimeMillis(), limit = Effort.maxHeartRate(store.age))
+                WorkoutState(
+                    WorkoutState.Phase.STARTING, kind, System.currentTimeMillis(), plan = store.activePlan,
+                    limit = Effort.maxHeartRate(store.age)
+                )
             )
             client.setUpdateCallback(callback)
             client.startExerciseAsync(
@@ -213,7 +226,7 @@ class WorkoutService : Service() {
         _state.value = withTarget(
             WorkoutState(
                 WorkoutState.Phase.STARTING, draft.kind, draft.startMs, null, draft.averageHeartRate, draft.maxHeartRate,
-                draft.calories, draft.zoneMs, draft.load, draft.sets, activeMs = draft.durationMs,
+                draft.calories, draft.zoneMs, draft.load, draft.sets, plan = store.activePlan, activeMs = draft.durationMs,
                 limit = Effort.maxHeartRate(store.age)
             )
         )
@@ -309,6 +322,7 @@ class WorkoutService : Service() {
         if (workout.durationMs >= MIN_WORKOUT_MS) {
             store.add(workout)
             runCatching { store.queueForPhone(this) }.onFailure { Log.w(TAG, "Not in line for the iPhone yet", it) }
+            finishedPlan = _state.value.plan
             finished.value = workout
             TodayTileService.requestUpdate(this)
         }
@@ -318,6 +332,7 @@ class WorkoutService : Service() {
 
     private fun stop(problem: String?) {
         store.draft = null
+        store.activePlan = null
         _state.value = WorkoutState(problem = problem)
         runCatching { client.clearUpdateCallbackAsync(callback) }
         stopForeground(STOP_FOREGROUND_REMOVE)

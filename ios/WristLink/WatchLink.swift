@@ -33,11 +33,17 @@ final class WatchLink: NSObject {
     private(set) var dataVersion = 0
     /// What happened lately, for sorting out problems. Never holds readings or notifications.
     private(set) var log: [String] = []
+    /// The checksum of the plans the watch says it keeps: 0 for none, nil while it hasn't said.
+    private(set) var plansOnWatch = (UserDefaults.standard.object(forKey: Keys.plansOnWatch) as? Int).map { UInt32(truncatingIfNeeded: $0) }
+    /// False once a watch app has gone through a sync without a word about plans: it is too old to
+    /// take them. Nil while that isn't known.
+    private(set) var watchTakesPlans = UserDefaults.standard.object(forKey: Keys.takesPlans) as? Bool
 
     var isSetUp: Bool { UserDefaults.standard.string(forKey: Keys.watch) != nil }
 
     private enum Keys {
         static let watch = "watchID", name = "watchName", lastSync = "lastSync"
+        static let plansOnWatch = "plansOnWatch", takesPlans = "watchTakesPlans"
     }
 
     private let service = CBUUID(string: LinkProtocol.service)
@@ -53,6 +59,12 @@ final class WatchLink: NSObject {
     private var searchTimeout: DispatchWorkItem?
     private var connectedCheck: DispatchWorkItem?
     private var syncTimeout: DispatchWorkItem?
+    /// Since the watch app was last connected to: whether it has said which plans it keeps, and the
+    /// checksum of the plans sent to it.
+    private var heardOfPlans = false
+    private var plansSent: UInt32?
+    private var planTransfer: UInt8 = 0
+    private var plansLater: DispatchWorkItem?
 
     // MARK: From the app
 
@@ -98,8 +110,19 @@ final class WatchLink: NSObject {
         watch = nil
         control = nil
         sharesNotifications = nil
-        UserDefaults.standard.removeObject(forKey: Keys.watch)
+        // Another watch may keep other plans, or none
+        plansOnWatch = nil
+        watchTakesPlans = nil
+        for key in [Keys.watch, Keys.plansOnWatch, Keys.takesPlans] { UserDefaults.standard.removeObject(forKey: key) }
         status = .notSetUp
+    }
+
+    /// The plans were edited. Waits a moment, so a row of taps on a stepper makes one transfer.
+    func plansChanged() {
+        plansLater?.cancel()
+        let later = DispatchWorkItem { [weak self] in self?.sendPlans() }
+        plansLater = later
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: later)
     }
 
     // MARK: Finding and connecting
@@ -207,6 +230,23 @@ final class WatchLink: NSObject {
         watch.writeValue(LinkProtocol.score(percent: score, day: day), for: control, type: .withResponse)
     }
 
+    /// Sends the plans if the watch keeps other ones. Each version of them goes once while the watch
+    /// app stays connected: if it didn't keep them, sending the same again won't help, and the next
+    /// connection tries anew. The watch answers by saying what it keeps, which is the only thing that
+    /// makes `plansOnWatch` change.
+    private func sendPlans() {
+        guard let watch, let control, watch.state == .connected, watchTakesPlans == true else { return }
+        let plans = PlanStore.shared.plans
+        let wanted = PlanCode.crc(plans)
+        guard wanted != plansOnWatch, wanted != plansSent else { return }
+        plansSent = wanted
+        planTransfer &+= 1
+        let writes = LinkProtocol.plans(PlanCode.encode(plans), transfer: planTransfer,
+                                        maxWrite: watch.maximumWriteValueLength(for: .withoutResponse))
+        for write in writes { watch.writeValue(write, for: control, type: .withResponse) }
+        note("Sent the plans to the watch")
+    }
+
     /// If the watch goes quiet in the middle, start over instead of saying "syncing" forever.
     private func expectAnswer() {
         syncTimeout?.cancel()
@@ -246,7 +286,24 @@ final class WatchLink: NSObject {
             lastSync = .now
             UserDefaults.standard.set(lastSync, forKey: Keys.lastSync)
             sendRecovery()
+            // A watch app that takes plans says which ones it keeps before it answers the first request
+            if !heardOfPlans, watchTakesPlans != false {
+                watchTakesPlans = false
+                UserDefaults.standard.set(false, forKey: Keys.takesPlans)
+            }
+            sendPlans()
             Task { await AppleHealth.shared.saveNew() }
+        case .plans(let crc):
+            heardOfPlans = true
+            if watchTakesPlans != true {
+                watchTakesPlans = true
+                UserDefaults.standard.set(true, forKey: Keys.takesPlans)
+            }
+            if plansOnWatch != crc {
+                plansOnWatch = crc
+                UserDefaults.standard.set(Int(crc), forKey: Keys.plansOnWatch)
+            }
+            sendPlans()
         case .hint:
             if status != .syncing { pull() }
         case .damaged:
@@ -383,6 +440,8 @@ extension WatchLink: CBPeripheralDelegate {
         }
         sharesNotifications = p.ancsAuthorized
         damaged = 0
+        heardOfPlans = false
+        plansSent = nil
         pull()
     }
 
@@ -403,6 +462,8 @@ extension WatchLink {
         watchName = "Galaxy Watch8"
         sharesNotifications = true
         lastSync = .now.addingTimeInterval(-120)
+        watchTakesPlans = true
+        plansOnWatch = PlanCode.crc(PlanStore.shared.plans)
     }
 }
 #endif

@@ -75,6 +75,7 @@ struct Checks {
 
         try sets()
         try dayTotals()
+        plans()
         effortTarget()
         try coach()
         try recovery()
@@ -165,6 +166,66 @@ struct Checks {
         check(store.dayTotal(.calories, on: noon.day.addingTimeInterval(86_400), calendar: calendar) == nil, "the next day has none yet")
         let month = DateInterval(start: noon.day.addingTimeInterval(-86_400), duration: 3 * 86_400)
         check(store.dayTotals(.calories, in: month) == [evening], "one total a day")
+    }
+
+    /// The same bytes as in the watch app's PlanTest.kt and HealthLinkTest.kt. Change all of them together.
+    static func plans() {
+        let push = Plan(name: " Push day ", items: [
+            Plan.Item(exercise: 1, sets: 4, reps: 10, kg: 60), Plan.Item(exercise: 2, sets: 3, reps: 12, kg: 42.5), Plan.Item(exercise: 4, sets: 3, reps: 15),
+        ])
+        // Its second line is an exercise neither app has a name for yet
+        let legs = Plan(name: "Legs \u{2013} heavy", items: [Plan.Item(exercise: 11, sets: 5, reps: 5, kg: 100), Plan.Item(exercise: 77, sets: 2, reps: 8, kg: 20)])
+        let empty = Plan(name: "Nothing yet")
+        let sent = "01020850757368206461790301040a580202030ca90104030f00000e4c65677320e28093206865617679020b0505e8034d0208c800"
+        let encoded = PlanCode.encode([push, empty, legs])
+        check(Data(encoded) == bytes(sent), "plans are written as the watch reads them, and one without lines isn't sent")
+        check(PlanCode.crc([push, empty, legs]) == 4_177_582_460 && PlanCode.crc([empty]) == 0 && PlanCode.crc([]) == 0,
+              "the watch answers with their checksum, and nothing to send is the same as no plans there")
+        let writes = LinkProtocol.plans(encoded, transfer: 5, maxWrite: 40)
+        check(writes == [
+            "040501020850757368206461790301040a580202030ca90104030f00000e4c65677320e280932068",
+            "040565617679020b0505e8034d0208c800",
+            "050535007cd900f9",
+        ].map(bytes), "plans go in pieces that each fit one write, then the end")
+        let roomy = LinkProtocol.plans(encoded, transfer: 6, maxWrite: 512)
+        check(roomy.count == 2 && roomy[0].count == 55 && roomy[1] == bytes("050635007cd900f9"), "one piece when the link has the room")
+        check(LinkProtocol.plans(PlanCode.encode([]), transfer: 1, maxWrite: 182).map { [UInt8]($0) } == [[4, 1, 1, 0], [5, 1, 2, 0, 0xbe, 0x23, 0xc2, 0x58]],
+              "no plans is sent too, so the watch drops the ones it has")
+
+        var a = FrameAssembler()
+        check(a.add(bytes("147cd900f9")) == .plans(4_177_582_460) && a.add(bytes("1400000000")) == .plans(0) && a.add(bytes("14ff")) == nil,
+              "the watch says which plans it keeps")
+        _ = a.add(bytes("100701004668699b010000004668699b0100000000914202004668699b010000e0d96c699b0100000080a043"))
+        _ = a.add(bytes("147cd900f9"))
+        if case .batch(7, 2, _, _, _)? = a.add(bytes("1107020006601874")) {
+            check(true, "a word about plans in the middle of a batch leaves the batch whole")
+        } else {
+            check(false, "a word about plans in the middle of a batch leaves the batch whole")
+        }
+
+        let long = PlanCode.encode([Plan(name: "a" + String(repeating: "\u{e9}", count: 30), items: [Plan.Item(exercise: 1)])])
+        check(long[2] == 39 && long.count == 2 + 1 + 39 + 1 + 5 && String(decoding: long[3..<42], as: UTF8.self).hasSuffix("\u{e9}"),
+              "a long name is cut between two characters")
+        check(PlanCode.encode(Array(repeating: push, count: 15))[1] == 12, "no more plans are sent than the watch keeps")
+        check(push.summary == "3 exercises, 10 sets" && empty.summary == "No exercises yet" && Plan().title == "Plan" && push.title == "Push day"
+              && push.items.map(\.text) == ["4 \u{d7} 10, 60 kg", "3 \u{d7} 12, 42.5 kg", "3 \u{d7} 15"], "a plan in words")
+
+        let start: Int64 = 1_767_000_000_000
+        func workout(_ sets: [WorkoutSet]) -> Workout {
+            Workout(kind: .strength, startMs: start, endMs: start + 1, seconds: 1, calories: nil, averageHeartRate: nil, maxHeartRate: nil,
+                    load: 0, zones: [0, 0, 0, 0, 0], sets: sets)
+        }
+        let again = Plan(repeating: workout([
+            WorkoutSet(reps: 12, exercise: 1, kg: 55), WorkoutSet(reps: 10, exercise: 1, kg: 60), WorkoutSet(reps: 8, exercise: 1, kg: 60),
+            WorkoutSet(reps: 20, exercise: 4), WorkoutSet(reps: 9),
+        ]), name: "Monday workout")
+        check(again?.items.map(\.exercise) == [1, 4] && again?.items.map(\.text) == ["3 \u{d7} 10, 60 kg", "1 \u{d7} 20"] && again?.title == "Monday workout",
+              "a workout becomes a plan: each exercise with its sets, its middle reps and its heaviest weight")
+        check(Plan(repeating: workout([WorkoutSet(reps: 9)]), name: "") == nil, "but not one whose sets have no exercise")
+        let last = Lift.Session(start: Date(timeIntervalSince1970: 0), sets: [WorkoutSet(reps: 12, exercise: 1, kg: 55), WorkoutSet(reps: 8, exercise: 1, kg: 65)])
+        check(Plan.Item(exercise: 1, last: last).text == "2 \u{d7} 8, 65 kg" && Plan.Item(exercise: 4, last: nil).text == "3 \u{d7} 10",
+              "a new line starts from the last time, or from three sets of ten")
+        check(Exercise.groups.flatMap(\.exercises) == Exercise.allCases, "every exercise is in one group, in the watch's order")
     }
 
     /// The same numbers as in EffortTest.kt.
