@@ -84,8 +84,10 @@ TILE=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE -
 echo "$TILE"
 INDEX=$(echo "$TILE" | grep -o 'Index=\[[0-9]*\]' | grep -o '[0-9]*' | head -1 || true)
 if [ -n "$INDEX" ]; then
+  # Tiles live next to the watch face, so go there first
+  adb shell input keyevent HOME; sleep 3
   adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation show-tile --ei index "$INDEX" >/dev/null || true
-  shot 12-today-tile 6
+  shot 12-today-tile 8
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
