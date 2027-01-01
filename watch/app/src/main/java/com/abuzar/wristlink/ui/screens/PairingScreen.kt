@@ -139,10 +139,11 @@ fun PairingContent(
                         ListRow(name, icon = R.drawable.ic_phone, tint = Sys.Blue, onClick = { onDevice(device) })
                     }
                     // The watch can't forget a phone by itself, and an iPhone that has forgotten the
-                    // watch can't pair again while the watch still remembers it
+                    // watch can't pair again while the watch still remembers it. Forgetting the watch in
+                    // the iPhone app alone doesn't do that: the pairing stays, and Reconnect is enough.
                     item {
                         Footnote(
-                            "If the iPhone has forgotten this watch: tap it in the watch's Bluetooth settings and Unpair. Then Start Pairing here.",
+                            "Only if this watch was removed in the iPhone's Bluetooth settings: unpair the iPhone here too, in the watch's Bluetooth settings. Then Start Pairing.",
                             centered = true
                         )
                     }

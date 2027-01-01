@@ -110,7 +110,7 @@ fun HomeContent(
             item {
                 ListRow(
                     title = "Pair again",
-                    subtitle = "If the iPhone has forgotten this watch",
+                    subtitle = "Only if Reconnect doesn't bring it back",
                     icon = R.drawable.ic_phone,
                     tint = Sys.Gray,
                     onClick = onPairAgain
