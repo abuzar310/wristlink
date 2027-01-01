@@ -28,6 +28,16 @@ struct AppleHealthView: View {
                     switch health.workouts {
                     case .on:
                         Label("Workouts go to Apple Health", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        // Counted again whenever one is saved
+                        let _ = health.workoutsSaved
+                        let waiting = ReadingStore.shared.workoutsNotInAppleHealth().count
+                        if waiting > 0 {
+                            Text(waiting == 1 ? "1 workout is waiting to be saved there." : "\(waiting) workouts are waiting to be saved there.")
+                                .foregroundStyle(.secondary)
+                        }
+                        if let problem = health.workoutProblem {
+                            Text("The last one couldn't be saved. Apple Health said: \(problem)").foregroundStyle(.orange)
+                        }
                     case .notAsked:
                         Text("The workouts you record on the watch can go to Apple Health too, and show in Fitness.")
                         Button("Allow Workouts") { Task { await health.allowWorkouts() } }

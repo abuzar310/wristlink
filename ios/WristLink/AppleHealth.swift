@@ -30,6 +30,10 @@ final class AppleHealth: @unchecked Sendable {
     private(set) var state: State
     /// Only means something while `state` is on.
     private(set) var workouts = Workouts.notAsked
+    /// Goes up with every workout saved, so a screen that counts the waiting ones knows to count again.
+    private(set) var workoutsSaved = 0
+    /// Why the last workout couldn't be saved, in Apple Health's words. Nil once one is saved again.
+    private(set) var workoutProblem: String?
 
     private let health = HKHealthStore()
     private var saving = false
@@ -157,11 +161,14 @@ final class AppleHealth: @unchecked Sendable {
             do {
                 try await save(workout)
                 ReadingStore.shared.markInAppleHealth(workout)
+                workoutsSaved += 1
+                workoutProblem = nil
             } catch {
                 // While the iPhone is locked nothing can be saved, so the rest would fail the same way.
                 // Any other failure is that workout's own, and must not hold up the ones after it.
                 // Either way it isn't marked, and is tried again after the next sync.
                 if (error as? HKError)?.code == .errorDatabaseInaccessible { return }
+                workoutProblem = error.localizedDescription
             }
         }
     }
