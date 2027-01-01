@@ -103,7 +103,7 @@ struct WatchView: View {
             .confirmationDialog("Forget this watch?", isPresented: $askForget, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { link.forgetWatch() }
             } message: {
-                Text("Readings already on this iPhone stay.")
+                Text("WristLink on this iPhone stops fetching this watch's readings. The ones already here stay, and so does the Bluetooth pairing, so notifications and calls carry on. Connect watch brings the readings back. To part the two for good, also forget the watch in Settings, Bluetooth, and unpair this iPhone in the watch's Bluetooth settings.")
             }
         }
     }
@@ -161,7 +161,8 @@ struct HelpView: View {
                 Tip("No notifications", "Settings, Bluetooth, tap the i next to the watch, and turn on Share System Notifications.")
                 Tip("Calls ring but there's no sound on the watch", "Settings, Bluetooth, and tap the watch so it says Connected.")
                 Tip("No heart rate or steps", "On the watch: WristLink, Health sync, Allow sensors. For heart rate choose All the time.")
-                Tip("It stopped connecting", "Forget the watch in WristLink and in Settings, Bluetooth. Then connect it again.")
+                Tip("It stopped connecting", "On the watch, open WristLink and tap Reconnect. Then open WristLink here, and tap Connect watch if it's shown. Nothing has to be forgotten for that.")
+                Tip("Still not connecting, or one of them has forgotten the other", "Both have to forget each other before they can pair again. Here: Settings, Bluetooth, the i next to the watch, Forget This Device. On the watch: Settings, Connections, Bluetooth, the gear next to this iPhone, Unpair. Then on the watch open WristLink, tap Pair again or Connect, then Start Pairing, and tap Connect watch here.")
             }
             if !link.log.isEmpty {
                 Section("What happened lately") {

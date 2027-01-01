@@ -157,11 +157,11 @@ extension WatchLink {
 
     var detail: String? {
         switch status {
-        case .notSetUp: "First open WristLink on the watch, tap Connect, then Start Pairing."
+        case .notSetUp: "Open WristLink on the watch first. A new watch: tap Connect, then Start Pairing. A watch that was paired with this iPhone before only has to be near."
         case .bluetoothOff: "Turn it on in Control Center."
         case .bluetoothNotAllowed: "Allow Bluetooth for WristLink in Settings."
-        case .searching: "Keep Start Pairing open on the watch."
-        case .notFound: "On the watch, open WristLink and tap Start Pairing. If an Android phone is connected to the watch, turn that phone's Bluetooth off first."
+        case .searching: "Keep WristLink open on the watch. A new watch has to be waiting on Start Pairing."
+        case .notFound: "On the watch, open WristLink and tap Reconnect. If the watch is new to this iPhone, tap Connect and Start Pairing instead. If an Android phone is connected to the watch, turn that phone's Bluetooth off first."
         case .pairing: "Tap Pair, then Allow, if this iPhone asks."
         case .waiting: "It connects by itself when the watch is near."
         case .problem(let text): text

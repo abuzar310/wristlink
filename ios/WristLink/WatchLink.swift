@@ -51,6 +51,7 @@ final class WatchLink: NSObject {
     private var damaged = 0
     private var serviceTries = 0
     private var searchTimeout: DispatchWorkItem?
+    private var connectedCheck: DispatchWorkItem?
     private var syncTimeout: DispatchWorkItem?
 
     // MARK: From the app
@@ -125,6 +126,7 @@ final class WatchLink: NSObject {
         note("Looking for the watch")
         // No filter: the watch's service sits in the second half of its advertisement
         central.scanForPeripherals(withServices: nil)
+        lookAmongConnected()
         let timeout = DispatchWorkItem { [weak self] in
             guard let self, status == .searching else { return }
             endSearch()
@@ -135,9 +137,27 @@ final class WatchLink: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: timeout)
     }
 
+    /// A watch that is still paired in Settings connects to this iPhone by itself when it comes near,
+    /// and stops advertising once it has. If that happens while the search runs, the scan never sees
+    /// it, so the devices connected right now are looked at again every few seconds.
+    private func lookAmongConnected() {
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, status == .searching, let central, central.state == .poweredOn else { return }
+            if let p = central.retrieveConnectedPeripherals(withServices: [service]).first {
+                note("The watch connected to this iPhone by itself")
+                return found(p)
+            }
+            lookAmongConnected()
+        }
+        connectedCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: check)
+    }
+
     private func endSearch() {
         searchTimeout?.cancel()
         searchTimeout = nil
+        connectedCheck?.cancel()
+        connectedCheck = nil
         if central?.isScanning == true { central?.stopScan() }
     }
 
@@ -306,7 +326,7 @@ extension WatchLink: CBCentralManagerDelegate {
         assembler.reset()
         syncTimeout?.cancel()
         if let code = (error as? CBError)?.code, code == .peerRemovedPairingInformation || code == .encryptionTimedOut {
-            return problem("The watch has forgotten this iPhone. In Settings, Bluetooth, tap the i next to WristLink and choose Forget This Device. Then connect again.")
+            return problem("The watch has forgotten this iPhone, so this iPhone has to forget the watch too. In Settings, Bluetooth, tap the i next to the watch (it may be listed as WristLink) and choose Forget This Device. On the watch, open WristLink, tap Pair again or Connect, then Start Pairing. Then tap Try Again here.")
         }
         if isSetUp {
             waitForWatch(p)
