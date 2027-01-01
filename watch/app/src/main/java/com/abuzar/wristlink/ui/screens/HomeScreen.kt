@@ -52,6 +52,7 @@ fun HomeScreen(
         playing = media.title.ifEmpty { media.playerName },
         onConnect = if (paired) onReconnect else onNavigateToPairing,
         onReconnect = onReconnect,
+        onPairAgain = onNavigateToPairing,
         onTurnOnBluetooth = onTurnOnBluetooth,
         onDisconnect = onDisconnect,
         onMedia = onNavigateToMedia,
@@ -74,7 +75,8 @@ fun HomeContent(
     onMedia: () -> Unit = {},
     onHealth: () -> Unit = {},
     onSettings: () -> Unit = {},
-    onWorkout: () -> Unit = {}
+    onWorkout: () -> Unit = {},
+    onPairAgain: () -> Unit = {}
 ) {
     WatchList {
         item { ScreenTitle("WristLink") }
@@ -84,6 +86,10 @@ fun HomeContent(
             State.IDLE, State.FAILED -> item { CapsuleButton(if (paired) "Reconnect" else "Connect", onConnect) }
             State.DISCONNECTED, State.WAITING_TO_RECONNECT, State.WAITING_FOR_PHONE ->
                 item { CapsuleButton("Reconnect", onReconnect) }
+            // Always a way to start over, should "Connecting…" ever stay
+            State.CONNECTING, State.CONNECTED, State.RECONNECTING -> {
+                if (paired) item { CapsuleButton("Reconnect", onReconnect, color = Sys.Platter) }
+            }
             else -> Unit
         }
         item {
@@ -100,6 +106,16 @@ fun HomeContent(
         item { ListRow(title = "Settings", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onSettings) }
         if (state == State.READY) {
             item { CapsuleButton("Disconnect", onDisconnect, color = Sys.Platter, textColor = Sys.Red) }
+        } else if (paired && state != State.ADVERTISING && state != State.BLUETOOTH_OFF) {
+            item {
+                ListRow(
+                    title = "Pair again",
+                    subtitle = "If the iPhone has forgotten this watch",
+                    icon = R.drawable.ic_phone,
+                    tint = Sys.Gray,
+                    onClick = onPairAgain
+                )
+            }
         }
     }
 }

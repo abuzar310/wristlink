@@ -120,11 +120,12 @@ class WristLinkService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_SCREEN_ON) return
             val sm = stateMachine ?: return
-            if (sm.state.value == ConnectionStateMachine.State.WAITING_FOR_PHONE &&
-                System.currentTimeMillis() - lastStateChangeMs >= WATCHDOG_SCREEN_ON_STUCK_MS
-            ) {
+            val forMs = System.currentTimeMillis() - lastStateChangeMs
+            if (sm.state.value == ConnectionStateMachine.State.WAITING_FOR_PHONE && forMs >= WATCHDOG_SCREEN_ON_STUCK_MS) {
                 Log.i(TAG, "Screen-on nudge: kicking stale background connect")
                 sm.kickReconnect()
+            } else {
+                sm.restartIfStuck(forMs)
             }
         }
     }
@@ -278,6 +279,8 @@ class WristLinkService : Service() {
                     ConnectionStateMachine.State.WAITING_TO_RECONNECT,
                     ConnectionStateMachine.State.RECONNECTING,
                     ConnectionStateMachine.State.WAITING_FOR_PHONE -> true
+                    // Also during an attempt of our own: the iPhone often answers only a watch it can see
+                    ConnectionStateMachine.State.CONNECTING -> bondMgr.hasPairedPhone()
                     ConnectionStateMachine.State.READY -> healthOn && !app
                     else -> false
                 }
@@ -298,11 +301,13 @@ class WristLinkService : Service() {
         serviceScope.launch {
             while (true) {
                 delay(WATCHDOG_INTERVAL_MS)
-                if (sm.state.value == ConnectionStateMachine.State.WAITING_FOR_PHONE &&
-                    System.currentTimeMillis() - lastStateChangeMs >= WATCHDOG_STUCK_MS
-                ) {
+                val forMs = System.currentTimeMillis() - lastStateChangeMs
+                if (sm.state.value == ConnectionStateMachine.State.WAITING_FOR_PHONE && forMs >= WATCHDOG_STUCK_MS) {
                     Log.i(TAG, "Watchdog: WAITING_FOR_PHONE too long, kicking reconnect")
                     sm.kickReconnect()
+                } else {
+                    // "Connecting…" that nothing stands behind any more
+                    sm.restartIfStuck(forMs)
                 }
             }
         }
