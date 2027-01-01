@@ -41,6 +41,12 @@ class BleConnectionManager(
         private const val DESIRED_MTU = 256
         private const val BOND_TIMEOUT_MS = 30_000L
 
+        /** A direct attempt gives up by itself after 15 s, or 25 s with a retry. */
+        private const val ATTEMPT_DEADLINE_MS = 40_000L
+
+        /** From connected to ready: pairing (30 s at most), finding ANCS again, subscribing. */
+        private const val SETUP_DEADLINE_MS = 60_000L
+
         // Standard Battery Service, which iOS offers to bonded accessories
         private val BATTERY_SERVICE_UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         private val BATTERY_LEVEL_UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
@@ -128,6 +134,7 @@ class BleConnectionManager(
     override fun initialize() {
         _connectionState.value = ConnectionState.CONNECTED
         Log.i(TAG, "=== INITIALIZE START ===")
+        armDeadline(SETUP_DEADLINE_MS, "connected, but never got ready")
 
         // Step 1: Request larger MTU
         requestMtu(DESIRED_MTU)
@@ -171,7 +178,7 @@ class BleConnectionManager(
         bondTimeoutRunnable = Runnable {
             Log.e(TAG, "Bond timeout — user did not accept pairing in ${BOND_TIMEOUT_MS}ms")
             unregisterBondReceiver()
-            _connectionState.value = ConnectionState.DISCONNECTED
+            giveUp()
         }
         mainHandler.postDelayed(bondTimeoutRunnable!!, BOND_TIMEOUT_MS)
     }
@@ -206,7 +213,7 @@ class BleConnectionManager(
                         Log.e(TAG, "Bond removed/failed — user may have rejected pairing")
                         cancelBondTimeout()
                         unregisterBondReceiver()
-                        _connectionState.value = ConnectionState.DISCONNECTED
+                        giveUp()
                     }
                 }
             }
@@ -239,7 +246,7 @@ class BleConnectionManager(
         val gatt = currentGatt
         if (gatt == null) {
             Log.e(TAG, "No GATT reference — cannot re-discover services")
-            _connectionState.value = ConnectionState.DISCONNECTED
+            giveUp()
             return
         }
 
@@ -277,7 +284,7 @@ class BleConnectionManager(
                     waitForServiceDiscoveryAndSubscribe(gatt, attempt + 1)
                 } else {
                     Log.e(TAG, "ANCS not found after bonding + retries")
-                    _connectionState.value = ConnectionState.DISCONNECTED
+                    giveUp()
                 }
             }
             .enqueue()
@@ -355,10 +362,12 @@ class BleConnectionManager(
             enableNotifications(char)
                 .done {
                     Log.i(TAG, "✓ Subscribed to Notification Source — READY!")
+                    clearDeadline()
                     _connectionState.value = ConnectionState.READY
                 }
                 .fail { _, status ->
                     Log.e(TAG, "✗ Failed to enable Notification Source: $status")
+                    giveUp()
                 }
                 .enqueue()
         }
@@ -497,10 +506,75 @@ class BleConnectionManager(
         amsEntityAttributeChar = null
         _phoneBattery.value = null
         _phoneDeviceName.value = null
-        currentGatt = null
         cancelBondTimeout()
         unregisterBondReceiver()
-        _connectionState.value = ConnectionState.DISCONNECTED
+        if (isConnected) {
+            // The iPhone only said its services changed. The library looks them up again and calls
+            // initialize() again over the same link, so this isn't a disconnect. Saying it was made
+            // the next connect be answered "already connected", and nothing followed.
+            Log.i(TAG, "Services changed on the same link — setting up again")
+            _connectionState.value = ConnectionState.DISCOVERING_SERVICES
+            armDeadline(SETUP_DEADLINE_MS, "the services changed, and setting up again never finished")
+        } else {
+            currentGatt = null
+            clearDeadline()
+            _connectionState.value = ConnectionState.DISCONNECTED
+        }
+    }
+
+    /*
+     * Every attempt has to end: ready, or a failure the state machine hears of. The library doesn't
+     * promise that. A connect while it still holds an old link is answered "done" with nothing
+     * following, and a request can wait for an answer that never comes. On a real watch that left
+     * "Connecting…" on the screen for five hours. So each attempt gets a time of its own, and
+     * when it runs out the link is really taken down and the attempt reported as failed.
+     */
+    private var deadline: Runnable? = null
+    private var onAttemptFailed: (() -> Unit)? = null
+
+    private fun armDeadline(ms: Long, what: String) {
+        deadline?.let { mainHandler.removeCallbacks(it) }
+        val expired = Runnable {
+            deadline = null
+            if (_connectionState.value == ConnectionState.READY) return@Runnable
+            Log.e(TAG, "Gave up after ${ms / 1000} s: $what")
+            giveUp()
+        }
+        deadline = expired
+        mainHandler.postDelayed(expired, ms)
+    }
+
+    private fun clearDeadline() {
+        deadline?.let { mainHandler.removeCallbacks(it) }
+        deadline = null
+    }
+
+    /**
+     * Ends the attempt for good: takes the link down for real, so the next connect starts clean,
+     * and tells whoever asked for it. Safe to call when nothing is connected.
+     */
+    private fun giveUp() {
+        mainHandler.post {
+            clearDeadline()
+            cancelBondTimeout()
+            unregisterBondReceiver()
+            connectGeneration++ // What the cancelled request still reports is old news
+            teardown()
+            _connectionState.value = ConnectionState.DISCONNECTED
+            val failed = onAttemptFailed
+            onAttemptFailed = null
+            failed?.invoke()
+        }
+    }
+
+    /** On the main thread. Drops what's queued and closes the link, also behind the library's back. */
+    @SuppressLint("MissingPermission")
+    private fun teardown() {
+        cancelQueue()
+        // If the library waits for an answer that never comes, its own disconnect waits in the same
+        // queue. Android's does not, and its callback is what makes the library clean up.
+        runCatching { currentGatt?.disconnect() }
+        if (isConnected) disconnect().enqueue()
     }
 
     fun setAncsCallbacks(
@@ -585,28 +659,47 @@ class BleConnectionManager(
 
             val generation = ++connectGeneration
             _connectionState.value = ConnectionState.CONNECTING
+            onAttemptFailed = onFailed
             Log.i(TAG, "Attempting ${if (background) "background" else "direct"} connection to ${device.address}...")
 
-            val request = connect(device)
-            if (background) {
-                request.useAutoConnect(true)
-            } else {
-                request
-                    .retry(2, 500)       // 2 retries with 500ms delay
-                    .timeout(15000)      // 15s timeout — bonding can take time
-                    .useAutoConnect(false)
+            val start = {
+                if (generation == connectGeneration) {
+                    val request = connect(device)
+                    if (background) {
+                        request.useAutoConnect(true)
+                    } else {
+                        request
+                            .retry(2, 500)       // 2 retries with 500ms delay
+                            .timeout(15000)      // 15s timeout — bonding can take time
+                            .useAutoConnect(false)
+                    }
+                    request
+                        .done {
+                            Log.i(TAG, "Connected to ${device.address}")
+                        }
+                        .fail { _, status ->
+                            if (generation != connectGeneration) return@fail
+                            Log.e(TAG, "Connection failed to ${device.address} with status: $status")
+                            clearDeadline()
+                            onAttemptFailed = null
+                            _connectionState.value = ConnectionState.DISCONNECTED
+                            onFailed()
+                        }
+                        .enqueue()
+                }
             }
-            request
-                .done {
-                    Log.i(TAG, "Connected to ${device.address}")
-                }
-                .fail { _, status ->
-                    if (generation != connectGeneration) return@fail
-                    Log.e(TAG, "Connection failed to ${device.address} with status: $status")
-                    _connectionState.value = ConnectionState.DISCONNECTED
-                    onFailed()
-                }
-                .enqueue()
+            // A background connect waits for the iPhone as long as it takes; the state machine's
+            // watchdog looks after that. Its setup gets a time of its own once it has connected.
+            if (background) clearDeadline() else armDeadline(ATTEMPT_DEADLINE_MS, "a connection attempt that neither worked nor failed")
+            if (isConnected) {
+                // The library still holds a link, perhaps a dead one. It would answer "already
+                // connected" and do nothing, so that link goes first.
+                Log.w(TAG, "The old link is still open — closing it first")
+                runCatching { currentGatt?.disconnect() }
+                disconnect().done { start() }.fail { _, _ -> start() }.invalid { start() }.enqueue()
+            } else {
+                start()
+            }
         }
     }
 
@@ -617,6 +710,9 @@ class BleConnectionManager(
      */
     fun connectAfterIncoming(device: BluetoothDevice) {
         _connectionState.value = ConnectionState.CONNECTING
+        onAttemptFailed = null
+        // 30 s, three more tries with a second between them, and some room
+        armDeadline(130_000L, "pairing that neither worked nor failed")
         Log.i(TAG, "Connecting after incoming connection from ${device.address}...")
         connect(device)
             .retry(3, 1000)      // 3 retries with 1s delay
@@ -627,6 +723,7 @@ class BleConnectionManager(
             }
             .fail { _, status ->
                 Log.e(TAG, "Connection failed after incoming from ${device.address} with status: $status")
+                clearDeadline()
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
             .enqueue()
@@ -635,8 +732,12 @@ class BleConnectionManager(
     fun disconnectDevice() {
         _connectionState.value = ConnectionState.DISCONNECTING
         mainHandler.post {
+            clearDeadline()
+            onAttemptFailed = null
+            connectGeneration++ // What a cancelled attempt still reports is old news
             // disconnect() alone can't stop a pending background attempt (it waits in the queue)
             cancelQueue()
+            runCatching { currentGatt?.disconnect() }
             disconnect().enqueue()
         }
     }

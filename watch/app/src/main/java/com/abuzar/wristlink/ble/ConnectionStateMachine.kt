@@ -48,6 +48,19 @@ class ConnectionStateMachine(
 
         /** Time for a pending connect of our own to notice that the phone is already here. */
         private const val PHONE_LINK_SETTLE_MS = 2_500L
+
+        /**
+         * No step between "not connected" and "ready" takes this long: an attempt gives up after
+         * 40 s and the setup after 60 s. A state older than this has died without a word.
+         */
+        const val STUCK_MS = 2 * 60_000L
+
+        /** The states in which something should be happening right now. */
+        fun isInBetween(state: State): Boolean =
+            state == State.CONNECTING || state == State.CONNECTED || state == State.RECONNECTING || state == State.DISCONNECTED
+
+        /** What the watchdog asks: has this state gone on for longer than anything it stands for? */
+        fun isStuck(state: State, forMs: Long): Boolean = isInBetween(state) && forMs >= STUCK_MS
     }
 
     enum class State {
@@ -102,6 +115,12 @@ class ConnectionStateMachine(
     fun connectTo(device: BluetoothDevice) {
         if (_state.value == State.READY || _state.value == State.CONNECTED) {
             Log.d(TAG, "Already connected, ignoring connect request")
+            return
+        }
+        // The activity and the service both ask at startup. A second request would cancel the first
+        // attempt a few milliseconds into it.
+        if (_state.value == State.CONNECTING && targetDevice?.address == device.address) {
+            Log.d(TAG, "Already connecting to it, ignoring connect request")
             return
         }
         targetDevice = device
@@ -230,11 +249,54 @@ class ConnectionStateMachine(
         Log.i(TAG, "Watchdog kick: restarting reconnect cycle from $stuckState")
         reconnectJob?.cancel()
         // Clears the half-open background connect; the DISCONNECTED event this causes is
-        // ignored by handleConnectionStateChange while in WAITING_FOR_PHONE
+        // ignored by handleConnectionStateChange while waiting
         connectionManager.disconnectDevice()
+        // One direct try, then back to the background connect. The whole round of eight kept the
+        // radio busy for minutes, every few minutes, all the time the iPhone was away.
+        reconnectAttempt = MAX_RECONNECT_ATTEMPTS - 1
+        currentBackoffMs = INITIAL_BACKOFF_MS
+        scheduleReconnect(delayMs = INITIAL_BACKOFF_MS)
+    }
+
+    /**
+     * Watchdog entry for an attempt that died without a word: the state says connecting, or
+     * connected but never ready, and has said so for longer than any step takes. A real watch sat in
+     * "Connecting…" for five hours like that, with nothing going on. Takes everything down and
+     * starts the reconnect cycle again. Without a paired phone it goes back to the start, where the
+     * user can try again.
+     */
+    fun restartIfStuck(forMs: Long) {
+        val stuckState = _state.value
+        if (!isStuck(stuckState, forMs)) return
+        Log.w(TAG, "Watchdog: $stuckState for ${forMs / 1000} s, starting over")
+        restart()
+    }
+
+    /** "Reconnect" on the watch: whatever is going on, start over now. */
+    fun reconnectNow() {
+        if (_state.value == State.READY) return
+        Log.i(TAG, "Asked to reconnect from ${_state.value}")
+        autoReconnectEnabled = true
+        restart()
+    }
+
+    private fun restart() {
+        reconnectJob?.cancel()
+        if (!bondManager.isBluetoothEnabled()) {
+            onBluetoothStateChanged(enabled = false)
+            return
+        }
+        connectionManager.disconnectDevice()
+        if (!autoReconnectEnabled || !bondManager.hasPairedPhone()) {
+            targetDevice = null
+            _state.value = State.IDLE
+            return
+        }
         reconnectAttempt = 0
         currentBackoffMs = INITIAL_BACKOFF_MS
-        reconnectToPairedPhone()
+        // Through the waiting state: it ignores the DISCONNECTED that taking the link down causes,
+        // and the watch is visible to the iPhone meanwhile
+        scheduleReconnect(delayMs = 2_000L)
     }
 
     private fun isWaitingForPhone(): Boolean = when (_state.value) {
@@ -252,10 +314,12 @@ class ConnectionStateMachine(
      * hasn't after a moment, connect over it directly.
      */
     fun onPhoneLink(device: BluetoothDevice) {
-        if (!autoReconnectEnabled || !isWaitingForPhone() || !isPairedIphone(device)) return
+        if (!autoReconnectEnabled || !isWaitingForPhone()) return
         scope.launch {
             delay(PHONE_LINK_SETTLE_MS)
-            if (!autoReconnectEnabled || !isWaitingForPhone()) return@launch
+            // A phone that had forgotten the watch pairs again over this link, and is only known
+            // as paired once that's done: so look now, not when it connected
+            if (!autoReconnectEnabled || !isWaitingForPhone() || !isPairedIphone(device)) return@launch
             Log.i(TAG, "The phone connected first, joining its link")
             reconnectJob?.cancel()
             targetDevice = device
@@ -368,6 +432,11 @@ class ConnectionStateMachine(
                         onSessionReset?.invoke()
                         scheduleReconnect()
                     }
+                } else if (autoReconnectEnabled && isPairedIphone(targetDevice ?: bondManager.getBondedDevice())) {
+                    // An attempt ended without its failure being reported. Left alone, the watch
+                    // would say "Disconnected" until someone tapped Reconnect.
+                    Log.i(TAG, "Attempt ended from $previousState, trying again")
+                    scheduleReconnect()
                 }
             }
 

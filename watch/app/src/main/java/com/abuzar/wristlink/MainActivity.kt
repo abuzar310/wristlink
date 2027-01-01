@@ -139,7 +139,8 @@ class MainActivity : ComponentActivity() {
                             onReconnect = {
                                 val sm = WristLinkService.stateMachine
                                 val reconnecting = if (sm != null) {
-                                    sm.autoConnectToBonded()
+                                    // Whatever it's doing, or stuck in: start over
+                                    BondManager(this@MainActivity).hasPairedPhone().also { paired -> if (paired) sm.reconnectNow() }
                                 } else if (BondManager(this@MainActivity).hasPairedPhone()) {
                                     // Service not running: start it, it reconnects to the paired phone
                                     startForegroundService(

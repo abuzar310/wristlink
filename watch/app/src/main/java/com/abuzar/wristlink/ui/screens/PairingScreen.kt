@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -70,7 +72,10 @@ fun PairingScreen(
             if (advertiser != null && machine != null) machine.stopAdvertising(advertiser)
         },
         onDevice = onDeviceSelected,
-        onDone = onConnected
+        onDone = onConnected,
+        onBluetoothSettings = {
+            runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
     )
 }
 
@@ -82,7 +87,8 @@ fun PairingContent(
     onStart: () -> Unit = {},
     onCancel: () -> Unit = {},
     onDevice: (BluetoothDevice) -> Unit = {},
-    onDone: () -> Unit = {}
+    onDone: () -> Unit = {},
+    onBluetoothSettings: () -> Unit = {}
 ) {
     val list = rememberWatchListState()
     // Each step is a new screen to the eye, so it starts at the top
@@ -132,6 +138,15 @@ fun PairingContent(
                         val (name, device) = pairedBefore[i]
                         ListRow(name, icon = R.drawable.ic_phone, tint = Sys.Blue, onClick = { onDevice(device) })
                     }
+                    // The watch can't forget a phone by itself, and an iPhone that has forgotten the
+                    // watch can't pair again while the watch still remembers it
+                    item {
+                        Footnote(
+                            "If the iPhone has forgotten this watch: tap it in the watch's Bluetooth settings and Unpair. Then Start Pairing here.",
+                            centered = true
+                        )
+                    }
+                    item { CapsuleButton("Bluetooth settings", onBluetoothSettings, color = Sys.Platter) }
                 }
             }
         }
