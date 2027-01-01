@@ -91,7 +91,12 @@ class PlanTest {
         fun sets(vararg of: Exercise) = of.map { WorkoutSet(5, it) }
 
         assertEquals("Plan", plan.title)
-        assertEquals(Plan.Next(plan.items[1], 1), plan.next(sets(bench, bench, bench)))
+        // The first two sets fill the first line: what stands between comes before the exercise's second line
+        assertEquals(Plan.Next(plan.items[1], 1), plan.next(sets(bench, bench)))
+        assertEquals(Plan.Next(plan.items[2], 1), plan.next(sets(bench, bench, Exercise.SQUAT)))
+        // A third set right away is a start on the second line, which the plan then stays with
+        assertEquals(Plan.Next(plan.items[2], 2), plan.next(sets(bench, bench, bench)))
+        assertEquals(Plan.Next(plan.items[1], 1), plan.next(sets(bench, bench, bench, bench)))
         assertEquals(Plan.Next(plan.items[2], 2), plan.next(sets(bench, bench, bench, Exercise.SQUAT)))
         assertNull(plan.next(sets(bench, bench, Exercise.SQUAT, bench, bench)))
     }

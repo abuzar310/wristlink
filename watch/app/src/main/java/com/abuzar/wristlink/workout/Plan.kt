@@ -35,22 +35,22 @@ data class Plan(val name: String, val items: List<PlanItem>) {
      * but the sets themselves: a set counts for the first line of its exercise that isn't full yet,
      * whenever it was done. So a set of something that isn't in the plan puts nothing off track.
      *
-     * It is the first line that isn't full, unless the last set was of an exercise further down that
-     * still has sets to go: then the plan stays with that one until it is done. The bench being taken
-     * shouldn't mean picking the other exercise again for every set.
+     * It is the first line that isn't full, unless the last set was for a line further down that
+     * still has sets to go: then the plan stays with that line until it is done. The bench being taken
+     * shouldn't mean picking the other exercise again for every set. It is the line that is stayed
+     * with, not the exercise: where a plan has an exercise twice, what stands between still comes first.
      */
     fun next(done: List<WorkoutSet>): Next? {
         val last = done.lastOrNull()?.exercise
         var first: Next? = null
-        var same: Next? = null
+        var begun: Next? = null
         walk(done) { item, did ->
-            if (did < item.sets) {
-                val next = Next(item, did + 1)
-                if (first == null) first = next
-                if (same == null && item.exercise == last) same = next
-            }
+            val next = if (did < item.sets) Next(item, did + 1) else null
+            if (first == null) first = next
+            // The line the last set counted for is the last one of its exercise that has a set
+            if (did > 0 && item.exercise == last) begun = next
         }
-        return same ?: first
+        return begun ?: first
     }
 
     /** How many of the plan's sets are done. More sets of an exercise than it asks for don't count. */
