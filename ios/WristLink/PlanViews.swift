@@ -170,7 +170,7 @@ struct PlanView: View {
                 } header: {
                     Text("Exercises")
                 } footer: {
-                    Text("The watch goes through them from the top and shows the next set. A set you do of something else, or out of turn, still counts for its own line.")
+                    Text("The watch goes through them from the top and shows the next set. If you start one from further down first, it stays with that until its sets are done, then goes back up. A set of something that isn't in the plan changes nothing.")
                 }
                 Section {
                     PlanDelivery()

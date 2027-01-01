@@ -155,8 +155,9 @@ final class AppleHealth: @unchecked Sendable {
     @MainActor
     private func saveWorkouts() async {
         // The user may have changed it in the Health app since
-        workouts = workoutsAllowed
-        guard workouts == .on else { return }
+        let allowed = workoutsAllowed
+        if workouts != allowed { workouts = allowed }
+        guard allowed == .on else { return }
         for workout in ReadingStore.shared.workoutsNotInAppleHealth() {
             do {
                 try await save(workout)
@@ -197,8 +198,8 @@ final class AppleHealth: @unchecked Sendable {
     /// Its calories, because the watch counts what the body burns at rest into them (Wear OS's
     /// CALORIES_TOTAL), and Apple Health keeps resting and active calories apart.
     ///
-    /// Its heart rate, because those readings are in Apple Health already, saved as readings. Apple
-    /// Health finds them by the workout's times.
+    /// Its heart rate, because those readings are in Apple Health already, saved as readings: adding
+    /// them to the workout here would save them a second time.
     private func save(_ workout: Workout) async throws {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = workout.kind.activity

@@ -33,13 +33,24 @@ data class Plan(val name: String, val items: List<PlanItem>) {
     /**
      * What comes next after the sets done so far, or null when the plan is done. Nothing keeps count
      * but the sets themselves: a set counts for the first line of its exercise that isn't full yet,
-     * whenever it was done. So a set done out of turn, or of something that isn't in the plan, puts
-     * nothing off track.
+     * whenever it was done. So a set of something that isn't in the plan puts nothing off track.
+     *
+     * It is the first line that isn't full, unless the last set was of an exercise further down that
+     * still has sets to go: then the plan stays with that one until it is done. The bench being taken
+     * shouldn't mean picking the other exercise again for every set.
      */
     fun next(done: List<WorkoutSet>): Next? {
-        var found: Next? = null
-        walk(done) { item, did -> if (found == null && did < item.sets) found = Next(item, did + 1) }
-        return found
+        val last = done.lastOrNull()?.exercise
+        var first: Next? = null
+        var same: Next? = null
+        walk(done) { item, did ->
+            if (did < item.sets) {
+                val next = Next(item, did + 1)
+                if (first == null) first = next
+                if (same == null && item.exercise == last) same = next
+            }
+        }
+        return same ?: first
     }
 
     /** How many of the plan's sets are done. More sets of an exercise than it asks for don't count. */

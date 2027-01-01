@@ -68,10 +68,15 @@ class PlanTest {
         assertEquals(5, plan.totalSets)
         assertEquals(Plan.Next(plan.items[0], 1), plan.next(emptyList()))
         assertEquals("Bench press 2/3", plan.next(sets(bench))!!.text)
-        // Done out of turn, of something that isn't in the plan, or of nothing named: nothing is put off track
+        // A set of something that isn't in the plan, or of nothing named, puts nothing off track
         assertEquals(Plan.Next(plan.items[0], 2), plan.next(sets(pull, bench, Exercise.SQUAT, null)))
         assertEquals(2, plan.setsDone(sets(pull, bench, Exercise.SQUAT, null)))
         assertEquals(Plan.Next(plan.items[1], 2), plan.next(sets(bench, bench, bench, pull)))
+        // An exercise from further down, started first: the plan stays with it until it is done, then goes back up
+        assertEquals(Plan.Next(plan.items[1], 2), plan.next(sets(pull)))
+        assertEquals(Plan.Next(plan.items[0], 1), plan.next(sets(pull, pull)))
+        assertEquals(Plan.Next(plan.items[0], 2), plan.next(sets(pull, bench)))
+        assertEquals(Plan.Next(plan.items[1], 2), plan.next(sets(bench, pull)))
         // More sets than a line asks for don't count for anything else
         assertEquals(Plan.Next(plan.items[1], 1), plan.next(sets(bench, bench, bench, bench, bench)))
         assertEquals(3, plan.setsDone(sets(bench, bench, bench, bench, bench)))
