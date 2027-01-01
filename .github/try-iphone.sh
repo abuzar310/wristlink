@@ -35,6 +35,9 @@ ls -l "$FILE"; sqlite3 "$FILE" .tables
 # From here on with made-up readings, first only two days of them
 open_with 03-first-days-sample 15 -demo 1 -days 2
 open_with 03-today-sample 15 -demo 1
+# The first start with a month of made-up readings has come out blank once: a second look tells a slow start from a stuck one
+sleep 15; shot 03-today-sample-later
+xcrun simctl spawn "$DEVICE" log show --last 40s --predicate 'process == "WristLink"' --style compact 2>/dev/null | tail -25 || true
 open_with 04-heart-sample 8 -demo 1 -screen heart
 open_with 05-sleep-sample 8 -demo 1 -screen sleep
 open_with 06-watch-sample 8 -demo 1 -screen watch

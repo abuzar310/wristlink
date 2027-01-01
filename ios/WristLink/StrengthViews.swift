@@ -117,6 +117,14 @@ struct LiftView: View {
                                 .foregroundStyle(strengthColor)
                         }
                         .chartYScale(domain: .automatic(includesZero: false))
+                        // Room at both ends, so the first and the last time aren't on the edge
+                        .chartXScale(range: .plotDimension(padding: 16))
+                        .chartXAxis {
+                            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                                AxisGridLine()
+                                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                            }
+                        }
                         .frame(height: 170)
                         .padding(.vertical, 6)
                     }
