@@ -50,6 +50,11 @@ class BondManager(private val context: Context) {
             val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
             val prevState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
 
+            // A gym machine that reads the heart rate may pair with the watch too. It is not the phone,
+            // and must neither take the remembered phone's place nor make the watch forget it.
+            val phone = getSavedBondedAddress()
+            if (HeartRateBroadcast.isOn && phone != null && device.address != phone) return
+
             Log.i(TAG, "Bond state changed for ${device.address}: $prevState -> $state")
 
             when (state) {

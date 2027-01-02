@@ -7,7 +7,8 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
   with their exercise and weight, which can follow a plan from the iPhone app set by set. A set that beats every
   one before it is said so, a weight to try is suggested when the last time went well, and each exercise can have
   its own rest. The day's effort counts the workouts and what the heart does outside them. Heart alerts, off until
-  a limit is picked, tell of a heart rate that stays high at rest or low. A Today tile with steps, calories, effort
+  a limit is picked, tell of a heart rate that stays high at rest or low. If turned on, a workout offers the heart
+  rate to gym machines over the standard Bluetooth Heart Rate service. A Today tile with steps, calories, effort
   and recovery.
   Settings lists what the watch itself says an app can measure on it. Based on
   [WatchBridge](https://github.com/WasThatRudy/watchbridge).
@@ -73,6 +74,16 @@ gets back are saved only if the user keeps them. No model is named in
 the code: the app asks Anthropic which models the key can use and takes the newest of the opus line, unless the user
 picks another. Anthropic bills the key's account for each question. The recovery and effort numbers are WristLink's own
 estimates, and the Coach's answers and plans are suggestions, not medical advice.
+
+## What leaves the watch
+
+The watch app sends nothing to the internet except to fetch the icons of iPhone apps from the App Store. Readings go
+to the paired iPhone only, over a link that needs the pairing.
+
+One thing is open to others, and is off until it is turned on under Workout, Heart rate to machines: during a workout
+the watch then offers the heart rate over the standard Bluetooth Heart Rate service, as a chest strap does. That
+service has no pairing, so any device in range can read the heart rate for as long as such a workout runs. It has not
+been tried with a real machine yet.
 
 ## Licence
 

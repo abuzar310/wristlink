@@ -72,6 +72,9 @@ class BleAdvertiser(private val context: Context) {
     private val gattServerCallback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothGatt.STATE_CONNECTED) {
+                // While the heart rate is offered to gym machines, a device that connects outside of
+                // pairing is one of those, and no phone to pair with
+                if (HeartRateBroadcast.isOn && _state.value != State.ADVERTISING) return
                 Log.i(TAG, "iPhone connected to GATT server: ${device.address}")
                 stopAdvertising()
                 onDeviceConnected?.invoke(device)

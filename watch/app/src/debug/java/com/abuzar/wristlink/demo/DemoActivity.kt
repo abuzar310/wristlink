@@ -23,6 +23,7 @@ import com.abuzar.wristlink.ui.screens.PairingContent
 import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
 import com.abuzar.wristlink.ui.screens.ExercisePicker
 import com.abuzar.wristlink.ui.screens.HeartAlertScreen
+import com.abuzar.wristlink.ui.screens.HeartRateOutScreen
 import com.abuzar.wristlink.ui.screens.HistoryScreen
 import com.abuzar.wristlink.ui.screens.PlanPreview
 import com.abuzar.wristlink.ui.screens.SetScreen
@@ -97,6 +98,7 @@ class DemoActivity : ComponentActivity() {
                     )
                     "workout-summary-best" -> WorkoutSummary(sampleResult, bests = listOf(sampleSets[3]))
                     "heart-alerts" -> HeartAlertScreen(WorkoutStore(this))
+                    "heart-rate-out" -> HeartRateOutScreen(WorkoutStore(this))
                     "workout-history" -> HistoryScreen(listOf(sampleResult, sampleResult.copy(kind = WorkoutKind.TREADMILL, sets = emptyList())))
                     "camera" -> CameraRemoteContent("Open Camera on iPhone", Color.White, true, 0, 3)
                     "timer" -> RunningTimer("1:05", 0.72f)

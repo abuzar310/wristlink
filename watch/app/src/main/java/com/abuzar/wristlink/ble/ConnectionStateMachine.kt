@@ -315,6 +315,8 @@ class ConnectionStateMachine(
      */
     fun onPhoneLink(device: BluetoothDevice) {
         if (!autoReconnectEnabled || !isWaitingForPhone()) return
+        // While the heart rate is offered to gym machines, only the phone that is remembered is the phone
+        if (HeartRateBroadcast.isOn && device.address != bondManager.getSavedBondedAddress()) return
         scope.launch {
             delay(PHONE_LINK_SETTLE_MS)
             // A phone that had forgotten the watch pairs again over this link, and is only known

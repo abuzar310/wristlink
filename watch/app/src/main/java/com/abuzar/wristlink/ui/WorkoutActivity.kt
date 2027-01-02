@@ -30,6 +30,7 @@ import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
 import com.abuzar.wristlink.ui.screens.ExercisePicker
 import com.abuzar.wristlink.ui.screens.GoalsScreen
 import com.abuzar.wristlink.ui.screens.HeartAlertScreen
+import com.abuzar.wristlink.ui.screens.HeartRateOutScreen
 import com.abuzar.wristlink.ui.screens.HistoryScreen
 import com.abuzar.wristlink.ui.screens.PlanPreview
 import com.abuzar.wristlink.ui.screens.ReplaceWorkoutScreen
@@ -130,12 +131,14 @@ class WorkoutActivity : ComponentActivity() {
                     today, problem,
                     plans = plans,
                     heart = remember(resumes) { heartLimits(store) },
+                    machines = remember(resumes) { if (store.heartRateOut) "On" else "Off" },
                     onStart = { begin(it) },
                     // A look at what the plan asks for comes first
                     onPlan = { nav.navigate("plan/${plans.indexOf(it)}") },
                     onHistory = { nav.navigate("history") },
                     onGoals = { nav.navigate("goals") },
-                    onHeart = { nav.navigate("heart") }
+                    onHeart = { nav.navigate("heart") },
+                    onMachines = { nav.navigate("machines") }
                 )
             }
             composable("plan/{index}") { entry ->
@@ -145,6 +148,7 @@ class WorkoutActivity : ComponentActivity() {
             composable("history") { HistoryScreen(remember { store.workouts() }) }
             composable("goals") { GoalsScreen(store) }
             composable("heart") { HeartAlertScreen(store) }
+            composable("machines") { HeartRateOutScreen(store) }
         }
     }
 

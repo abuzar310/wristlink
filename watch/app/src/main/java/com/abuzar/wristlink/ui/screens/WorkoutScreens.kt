@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +55,7 @@ import com.abuzar.wristlink.ui.components.ProgressRing
 import com.abuzar.wristlink.ui.components.RoundIconButton
 import com.abuzar.wristlink.ui.components.ScreenTitle
 import com.abuzar.wristlink.ui.components.SectionLabel
+import com.abuzar.wristlink.ui.components.SwitchRow
 import com.abuzar.wristlink.ui.components.ValueRow
 import com.abuzar.wristlink.ui.components.WatchList
 import com.abuzar.wristlink.ui.theme.Sys
@@ -85,11 +87,14 @@ fun WorkoutMenu(
     plans: List<Plan> = emptyList(),
     /** The heart rate limits in a few words, such as "Above 120". */
     heart: String? = null,
+    /** Whether the heart rate is offered to gym machines: "On" or "Off". */
+    machines: String? = null,
     onStart: (WorkoutKind) -> Unit = {},
     onPlan: (Plan) -> Unit = {},
     onHistory: () -> Unit = {},
     onGoals: () -> Unit = {},
-    onHeart: () -> Unit = {}
+    onHeart: () -> Unit = {},
+    onMachines: () -> Unit = {}
 ) {
     WatchList {
         item { ScreenTitle("Workout") }
@@ -122,6 +127,7 @@ fun WorkoutMenu(
         item { ListRow("History", icon = R.drawable.ic_timer, tint = Sys.Orange, onClick = onHistory) }
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
         item { ListRow("Heart alerts", heart, icon = R.drawable.ic_notif_health, tint = Sys.Red, onClick = onHeart) }
+        item { ListRow("Heart rate to machines", machines, icon = R.drawable.ic_bluetooth, tint = Sys.Blue, onClick = onMachines) }
         item { Footnote("Effort is the whole day's: workouts, and what your heart does outside them. That part, steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app, and the effort to aim for goes by it.") }
         item { Footnote("When you note a set, hold − or + to change the weight by 10 kg, and hold Save to pick another rest for that exercise.") }
         if (plans.isEmpty()) item { Footnote("Plans you make in the iPhone app show up here, and lead you through a workout set by set.") }
@@ -419,6 +425,27 @@ fun HeartAlertScreen(store: WorkoutStore) {
         item { Chooser("Low", HeartAlert.LOW_LIMITS, store.heartLow) { store.heartLow = it } }
         item { Footnote("The watch taps you when your heart rate stays above the high limit for ten minutes while you aren't moving much, or below the low one for ten minutes. Never during a workout.") }
         item { Footnote("It needs Health sync, and can come some minutes late: Wear OS hands the readings over in batches. WristLink is not a medical device. If you feel unwell, don't wait for a notice.") }
+    }
+}
+
+/** Whether the heart rate is offered to gym machines during workouts. Off until it is turned on here. */
+@Composable
+fun HeartRateOutScreen(store: WorkoutStore) {
+    var on by remember { mutableStateOf(store.heartRateOut) }
+    WatchList {
+        item { ScreenTitle("To machines") }
+        item {
+            SwitchRow(
+                "Send heart rate", on,
+                {
+                    on = it
+                    store.heartRateOut = it
+                },
+                "During workouts"
+            )
+        }
+        item { Footnote("During a workout the watch then offers your heart rate the way a chest strap does. On the treadmill, the bike or in another app, look for a heart rate sensor with this watch's name.") }
+        item { Footnote("Anyone near can read your heart rate while such a workout runs. The watch also measures oftener, which uses more battery. It is new, and not yet tried with a real machine.") }
     }
 }
 

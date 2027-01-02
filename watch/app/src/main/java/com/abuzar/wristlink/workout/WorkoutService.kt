@@ -28,6 +28,7 @@ import androidx.health.services.client.data.ExerciseUpdate
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.abuzar.wristlink.R
+import com.abuzar.wristlink.ble.HeartRateBroadcast
 import com.abuzar.wristlink.tile.TodayTileService
 import com.abuzar.wristlink.timer.RestTimer
 import com.abuzar.wristlink.ui.WorkoutActivity
@@ -104,6 +105,9 @@ class WorkoutService : Service() {
         /** Anything shorter was a slip of the finger and isn't kept. */
         private const val MIN_WORKOUT_MS = 20_000L
         private const val END_WAIT_MS = 4_000L
+
+        /** Under this name gym machines are listed as wanting the heart rate as it comes. */
+        private const val MACHINES = "machines"
 
         private val _state = MutableStateFlow(WorkoutState())
         val state: StateFlow<WorkoutState> = _state.asStateFlow()
@@ -187,6 +191,7 @@ class WorkoutService : Service() {
     private var draftSavedMs = 0L
     private var listening: Job? = null
     private var oftener = false
+    private var broadcast: HeartRateBroadcast? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -235,6 +240,7 @@ class WorkoutService : Service() {
             Log.i(TAG, "Recording ${type.name} with ${types.map { it.name }}")
             store.draft = _state.value.toWorkout()
             followListeners()
+            offerHeartRate()
         } catch (e: Exception) {
             Log.e(TAG, "Couldn't start the workout", e)
             stop("The watch couldn't start the workout")
@@ -261,6 +267,7 @@ class WorkoutService : Service() {
             client.setUpdateCallback(callback)
             // The app was stopped in the middle: the pace it had asked for may still hold
             followListeners(unsure = true)
+            offerHeartRate()
         } else {
             finish()
         }
@@ -280,6 +287,21 @@ class WorkoutService : Service() {
                 force = false
             }
         }
+    }
+
+    /**
+     * For this workout the heart rate is offered to gym machines, if the user turned that on. A
+     * machine wants a value every second, so it counts as a listener for as long as the workout runs.
+     */
+    private fun offerHeartRate() {
+        if (broadcast != null || !store.heartRateOut) return
+        runCatching {
+            val sender = HeartRateBroadcast(this)
+            if (!sender.start()) return
+            broadcast = sender
+            setLive(MACHINES, true)
+            scope.launch { state.collect { sender.heartRate = it.heartRate } }
+        }.onFailure { Log.w(TAG, "Couldn't offer the heart rate to machines", it) }
     }
 
     private suspend fun pace(often: Boolean, force: Boolean = false) {
@@ -392,6 +414,11 @@ class WorkoutService : Service() {
     }
 
     private fun stop(problem: String?) {
+        broadcast?.let {
+            runCatching { it.stop() }
+            setLive(MACHINES, false)
+        }
+        broadcast = null
         store.draft = null
         store.activePlan = null
         _state.value = WorkoutState(problem = problem)

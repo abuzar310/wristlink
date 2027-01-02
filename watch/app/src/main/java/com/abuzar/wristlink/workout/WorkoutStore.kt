@@ -25,6 +25,14 @@ class WorkoutStore(context: Context) {
     var heartHigh: Int by IntPref("heart_high", 0)
     var heartLow: Int by IntPref("heart_low", 0)
 
+    /**
+     * Offer the heart rate to gym machines during a workout (HeartRateBroadcast). Off until the user
+     * turns it on: anyone near can read it while it is offered.
+     */
+    var heartRateOut: Boolean
+        get() = prefs.getBoolean(KEY_HEART_RATE_OUT, false)
+        set(value) = prefs.edit().putBoolean(KEY_HEART_RATE_OUT, value).apply()
+
     /** Where the watch for those limits stands. */
     var heartAlert: HeartAlert
         get() = HeartAlert.decode(prefs.getString(KEY_HEART_ALERT, null))
@@ -235,6 +243,7 @@ class WorkoutStore(context: Context) {
         const val KEY_KG = "kg_"
         const val KEY_REST = "rest_"
         const val KEY_HEART_ALERT = "heart_alert"
+        const val KEY_HEART_RATE_OUT = "heart_rate_out"
         const val RECENT = 4
         const val STALE_DRAFT_MS = 12L * 60 * 60 * 1000
 

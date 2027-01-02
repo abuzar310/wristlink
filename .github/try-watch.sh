@@ -88,6 +88,13 @@ on_screen 'text="100"'
 # Back to the menu, then out of it: the next look at the menu has to start from its top
 adb shell input keyevent BACK; sleep 2
 adb shell input keyevent BACK; sleep 2
+# The heart rate for gym machines, turned on: the workout below then tries to offer it. A virtual watch
+# has nobody to read it, so this shows only that a workout still records with it on.
+adb shell am start -n $APP/.ui.WorkoutActivity; sleep 4
+tap_text "Heart rate to machines"; shot 09-heart-rate-out
+tap_text "Send heart rate"; shot 09-heart-rate-out-on 2
+adb shell input keyevent BACK; sleep 2
+adb shell input keyevent BACK; sleep 2
 # A real workout, with the virtual watch's made-up heart rate
 adb shell am start -n $APP/.ui.WorkoutActivity; shot 11-workout-menu
 tap_text "Strength"; shot 11-workout-running 25
@@ -113,7 +120,7 @@ if [ -n "$INDEX" ]; then
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history workout-plan workout-plan-rest workout-plan-long workout-plan-done workout-plan-set workout-summary-plan workout-plan-preview workout-set-try workout-best workout-summary-best heart-alerts; do
+for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history workout-plan workout-plan-rest workout-plan-long workout-plan-done workout-plan-set workout-summary-plan workout-plan-preview workout-set-try workout-best workout-summary-best heart-alerts heart-rate-out; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done
@@ -153,6 +160,8 @@ adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::err
 adb logcat -d | grep -A6 "Couldn't count the day's effort" && { echo "::error::The day's effort couldn't be counted"; FAILED=1; }
 adb logcat -d | grep -A6 "Couldn't check the heart rate limits" && { echo "::error::The heart rate limits couldn't be checked"; FAILED=1; }
 adb logcat -d | grep "HealthListener: Heart rate" || echo "No heart rate notice on the virtual watch this time (it needs ten minutes above the limit at rest)"
+adb logcat -d | grep -A6 "Couldn't offer the heart rate to machines" && { echo "::error::Offering the heart rate to machines went wrong"; FAILED=1; }
+echo "The heart rate for machines, on the virtual watch:"; adb logcat -d | grep -E "HeartRateBroadcast|how often the heart rate comes|Heart rate every few seconds|keeps its own pace" | sed 's/^.*\(HeartRateBroadcast\|WorkoutService\): /  /' | head -20 || true
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"
 [[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }
