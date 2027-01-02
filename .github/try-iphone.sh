@@ -52,6 +52,9 @@ open_with 24-effort-sample 8 -demo 1 -screen effort
 # The week report: the week that is running, then the one that ended last
 open_with 27-week-sample 8 -demo 1 -screen week -week 0
 open_with 28-last-week-sample 8 -demo 1 -screen week -week 1
+# Further down the report: the effort of each day, then the averages and the sets for each muscle group
+open_with 29-week-effort-sample 9 -demo 1 -screen week -week 0 -part effort
+open_with 30-week-strength-sample 9 -demo 1 -screen week -week 0 -part averages
 # The coach without a key, then with a made-up answer: the simulator has no key, and nothing is sent
 open_with 16-coach-sample 8 -demo 1 -screen coach
 open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer

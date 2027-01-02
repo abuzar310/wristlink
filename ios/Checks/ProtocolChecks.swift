@@ -233,7 +233,7 @@ struct Checks {
         check(week.days[0].effort == DayEffort(day: date(monday), workouts: 118, other: 60) && week.days[1].effort.score == 0
               && abs((week.averageEffort ?? 0) - (Effort.score(load: 178) + Effort.score(load: 90) + Effort.score(load: 40)) / 3) < 1e-9,
               "the effort is the day's, averaged over the days that had any")
-        check(week.target == (1, 3), "a day to take easy that was taken easy is inside what the recovery suggested")
+        check(week.target == (1, 2, 0, 3), "a day to take easy that was taken easy matches what the recovery suggested, and two days stayed under")
         check(week.averageRecovery == 50 && week.averageResting == 55 && week.averageSleep == 6.75, "recovery, resting heart rate and sleep are averaged over the nights there are")
         check(abs((week.averageSteps ?? 0) - 25_000.0 / 3) < 1e-9 && week.daysReaching(steps: 8000) == 2 && week.averageCalories == 2100,
               "steps and calories are averaged over the days the watch counted any")
@@ -244,7 +244,7 @@ struct Checks {
         check(week.bests == [WeekReport.Best(exercise: 1, set: bench(62.5, 8))], "a best set counts when it beats every set before the week")
         check(week.words(before: before, stepsGoal: 8000, sleepGoal: 8) == [
             "3 workouts, 1 hr 35 min in all, 2 more than the week before.",
-            "Your effort was inside what your recovery suggested on 1 of 3 days.",
+            "Your effort matched what your recovery suggested on 1 of 3 days: under on 2.",
             "Sleep averaged 6 hr 45 min a night, 30 min less than the week before. Your goal is 8 hr.",
             "Recovery averaged 50%, down from 60%.",
             "Your resting heart rate averaged 55 bpm, 2 beats higher than the week before.",

@@ -53,6 +53,7 @@ struct WeekView: View {
         let pair = WeekReport.pair(back: back, store: .shared)
         let week = pair.week
         let before = pair.before
+        ScrollViewReader { proxy in
         List {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -84,9 +85,19 @@ struct WeekView: View {
             }
             .font(.subheadline)
         }
+        .onAppear { showPart(proxy) }
+        }
         .navigationTitle("Week")
         .navigationBarTitleDisplayMode(.inline)
         .task { reminder = await WeekReminder.isOn() }
+    }
+
+    /// For pictures of what is further down: -part effort, or -part averages.
+    private func showPart(_ proxy: ScrollViewProxy) {
+        #if DEBUG
+        guard let part = UserDefaults.standard.string(forKey: "part") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(part, anchor: .top) }
+        #endif
     }
 
     /// "29 Dec to 4 Jan"
@@ -179,11 +190,12 @@ private struct WeekEffort: View {
                     .accessibilityLabel("Effort of each day of the week")
             }
             .padding(.vertical, 6)
+            .id("effort")
         } header: {
             Text("Effort")
         } footer: {
             if aim.scored > 0 {
-                Text("Inside what your recovery suggested on \(aim.matched) of the \(WeekReport.count(aim.scored, "finished day")) with a recovery score.")
+                Text("It matched what your recovery suggested on \(aim.matched) of the \(WeekReport.count(aim.scored, "finished day")) with a recovery score.")
             }
         }
     }
@@ -196,6 +208,7 @@ private struct WeekAverages: View {
     var body: some View {
         Section {
             row("Recovery", "bolt.heart.fill", .green, week.averageRecovery.map(Self.percent), before.averageRecovery.map(Self.percent))
+                .id("averages")
             row("Resting heart rate", Metric.heartRate.symbol, Metric.heartRate.color, week.averageResting.map(Self.beats), before.averageResting.map(Self.beats))
             row("Sleep a night", Metric.sleep.symbol, Metric.sleep.color, week.averageSleep.map(Self.hours), before.averageSleep.map(Self.hours))
             row("Steps a day", Metric.steps.symbol, Metric.steps.color, week.averageSteps.map(Self.whole), before.averageSteps.map(Self.whole))

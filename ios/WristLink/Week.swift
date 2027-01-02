@@ -146,17 +146,23 @@ struct WeekReport {
     var averageSteps: Double? { Self.average(finished.map(\.steps).filter { $0 > 0 }) }
     var averageCalories: Double? { Self.average(finished.compactMap(\.calories)) }
 
-    /// The finished days with a recovery score, and how many of them had an effort inside what the
-    /// score suggested: in the range to aim for, or under the top on a day to take easy.
-    var target: (matched: Int, scored: Int) {
-        var matched = 0, scored = 0
+    /// The finished days with a recovery score, set against what the score suggested: how many had an
+    /// effort inside it (in the range to aim for, or under the top on a day to take easy), how many
+    /// stayed under it, and how many went over.
+    var target: (matched: Int, under: Int, over: Int, scored: Int) {
+        var matched = 0, under = 0, over = 0
         for day in finished {
             guard let recovery = day.recovery else { continue }
-            scored += 1
             let wanted = EffortTarget(recovery: recovery, wholeDay: wholeDay)
-            if day.effort.score >= wanted.from && day.effort.score <= wanted.to { matched += 1 }
+            if day.effort.score > wanted.to {
+                over += 1
+            } else if day.effort.score < wanted.from {
+                under += 1
+            } else {
+                matched += 1
+            }
         }
-        return (matched, scored)
+        return (matched, under, over, matched + under + over)
     }
 
     func daysReaching(steps goal: Double) -> Int { goal > 0 ? days.filter { $0.steps >= goal }.count : 0 }
@@ -186,7 +192,12 @@ struct WeekReport {
 
         let aim = target
         if aim.scored >= 2 {
-            lines.append("Your effort was inside what your recovery suggested on \(aim.matched) of \(aim.scored) days.")
+            var line = "Your effort matched what your recovery suggested on \(aim.matched) of \(aim.scored) days"
+            var beside: [String] = []
+            if aim.under > 0 { beside.append("under on \(aim.under)") }
+            if aim.over > 0 { beside.append("over on \(aim.over)") }
+            if !beside.isEmpty { line += ": " + Self.list(beside) }
+            lines.append(line + ".")
         }
 
         if let sleep = averageSleep {
