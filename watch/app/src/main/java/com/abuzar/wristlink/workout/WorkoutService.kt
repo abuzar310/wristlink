@@ -147,8 +147,8 @@ class WorkoutService : Service() {
             val s = _state.value
             if (s.phase == WorkoutState.Phase.NONE) return
             val store = WorkoutStore(context)
-            // Against every set before it, today's too
-            val best = runCatching { Progress.isNewBest(set, store.workouts().flatMap { it.sets } + s.sets) }.getOrDefault(false)
+            // Against the workouts before this one, and the sets of this one so far
+            val best = runCatching { Progress.isNewBest(set, store.workouts().flatMap { it.sets }, s.sets) }.getOrDefault(false)
             _state.value = s.copy(sets = s.sets + set, newBest = set.takeIf { best })
             store.noteSet(set)
             store.draft = _state.value.toWorkout()

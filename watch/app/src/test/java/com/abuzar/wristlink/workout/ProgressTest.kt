@@ -88,6 +88,19 @@ class ProgressTest {
     }
 
     @Test
+    fun duringAWorkoutASetHasToBeatTodaysSetsToo() {
+        val before = listOf(bench(57.5, 10))
+        assertTrue(Progress.isNewBest(bench(60.0, 10), before, emptyList()))
+        // The same again isn't a new best again, but one rep more is
+        assertFalse(Progress.isNewBest(bench(60.0, 10), before, listOf(bench(60.0, 10))))
+        assertTrue(Progress.isNewBest(bench(60.0, 11), before, listOf(bench(60.0, 10))))
+        // Other exercises done today don't matter
+        assertTrue(Progress.isNewBest(bench(60.0, 10), before, listOf(squat(100.0, 5))))
+        // The first day of an exercise has nothing earlier to beat, however the sets climb
+        assertFalse(Progress.isNewBest(bench(50.0, 8), emptyList(), listOf(bench(40.0, 10))))
+    }
+
+    @Test
     fun thereHasToBeASetToBeat() {
         assertFalse(Progress.isNewBest(bench(100.0, 1), listOf(squat(80.0, 5))))
         assertFalse(Progress.isNewBest(WorkoutSet(12), listOf(WorkoutSet(10))))

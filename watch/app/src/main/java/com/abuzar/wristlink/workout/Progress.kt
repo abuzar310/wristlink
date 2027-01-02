@@ -53,6 +53,17 @@ object Progress {
         return order.compare(set, best) > 0
     }
 
+    /**
+     * The same during a workout: the set has to beat the workouts [before], and the sets done [today]
+     * as well. So the first day of an exercise has no bests, with nothing earlier to beat, and a
+     * second set like the one that just was a new best isn't one again.
+     */
+    fun isNewBest(set: WorkoutSet, before: List<WorkoutSet>, today: List<WorkoutSet>): Boolean {
+        if (!isNewBest(set, before)) return false
+        val sofar = set.exercise?.let { best(it, today) } ?: return true
+        return order.compare(set, sofar) > 0
+    }
+
     /** The sets of a workout that beat everything in the workouts before it: the best one of each exercise. */
     fun newBests(workout: Workout, earlier: List<Workout>): List<WorkoutSet> {
         val before = earlier.flatMap { it.sets }
