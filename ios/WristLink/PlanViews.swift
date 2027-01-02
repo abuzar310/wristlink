@@ -60,20 +60,29 @@ private let planColor = Color.indigo
 struct PlansCard: View {
     /// Makes a plan and opens it.
     let add: () -> Void
+    /// Opens the sheet where the coach is asked for plans.
+    let askCoach: () -> Void
 
     private var store = PlanStore.shared
 
-    init(add: @escaping () -> Void) { self.add = add }
+    init(add: @escaping () -> Void, askCoach: @escaping () -> Void) {
+        self.add = add
+        self.askCoach = askCoach
+    }
 
     var body: some View {
         Card {
             CardHeader(title: "Plans", symbol: "list.bullet.clipboard.fill", color: planColor) {
                 if store.hasRoom {
-                    Button("New", action: add).font(.subheadline).buttonStyle(.borderless)
+                    Menu("New") {
+                        Button("Write It Myself", systemImage: "square.and.pencil", action: add)
+                        Button("Ask the Coach", systemImage: "sparkles", action: askCoach)
+                    }
+                    .font(.subheadline).buttonStyle(.borderless)
                 }
             }
             if store.plans.isEmpty {
-                Text("Write a workout down here, and the watch leads you through it set by set: which exercise, how much weight, how many reps.")
+                Text("Write a workout down here, or have the Coach write one from your own lifts. The watch then leads you through it set by set: which exercise, how much weight, how many reps.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 VStack(spacing: 10) {

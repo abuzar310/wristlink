@@ -6,6 +6,7 @@ struct CoachView: View {
     @State private var key = ""
     @State private var question = ""
     @State private var askRemove = false
+    @State private var planning = false
     @FocusState private var typing: Bool
     @AppStorage("goalSteps") private var goalSteps = 8000.0
     @AppStorage("goalDistance") private var goalDistance = 5.0
@@ -16,6 +17,7 @@ struct CoachView: View {
     init() {
         #if DEBUG
         if Demo.screen == "coach-answer" { CoachSession.shared.pretend() }
+        if Demo.screen == "coach-plan" || Demo.screen == "coach-plans" { _planning = State(initialValue: true) }
         #endif
     }
 
@@ -26,6 +28,7 @@ struct CoachView: View {
             }
             .navigationTitle("Coach")
             .onAppear { session.open() }
+            .sheet(isPresented: $planning) { CoachPlanSheet() }
             .confirmationDialog("Remove the key?", isPresented: $askRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { session.removeKey() }
             } message: {
@@ -39,7 +42,7 @@ struct CoachView: View {
     /// Sends the question with the readings as they are at this moment.
     private func ask(_ text: String) {
         typing = false
-        let sent = Coach.summary(store: .shared, goals: goals)
+        let sent = Coach.summary(store: .shared, goals: goals, plans: PlanStore.shared.plans)
         Task { @MainActor in
             await session.ask(text, summary: sent)
             if session.problem == nil { question = "" }
@@ -90,7 +93,7 @@ struct CoachView: View {
         problemSection
 
         Section("What it sends") {
-            Text("Nothing until you ask. Each question then goes to Anthropic with a summary of your readings: today's recovery, the last seven days, your workouts and your best sets. Anthropic bills your API account for it, usually a few cents a question.")
+            Text("Nothing until you ask. Each question then goes to Anthropic with a summary of your readings: today's recovery, the last seven days, your workouts, your best sets and your workout plans. Anthropic bills your API account for it, usually a few cents a question.")
             Text("Checking a new key sends no readings.")
         }
         .font(.subheadline)
@@ -130,6 +133,15 @@ struct CoachView: View {
                 }
             }
         }
+
+        Section {
+            Button { planning = true } label: {
+                Label("Write Me Workout Plans", systemImage: "list.bullet.clipboard")
+            }
+        } footer: {
+            Text("One for each day you train, from your own lifts. You look them over first, and the watch then leads you through them.")
+        }
+        .disabled(session.busy)
 
         problemSection
 
@@ -177,7 +189,7 @@ private struct SentView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("This goes to Anthropic with your question, and nothing else from this iPhone does.")
                     .font(.subheadline).foregroundStyle(.secondary)
-                Text(Coach.summary(store: .shared, goals: goals)).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(Coach.summary(store: .shared, goals: goals, plans: PlanStore.shared.plans)).font(.footnote.monospaced()).textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()

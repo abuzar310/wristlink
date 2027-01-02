@@ -78,6 +78,7 @@ struct Checks {
         plans()
         effortTarget()
         try coach()
+        try coachPlans()
         try recovery()
         try file()
 
@@ -378,6 +379,109 @@ struct Checks {
         check(whole.contains("Effort so far today: 9.9 (57% from workouts).") && whole.contains("effort 9.9 (57% from workouts)")
               && whole.contains("A day's effort counts its workouts and what the heart did outside them."), "a day that counts whole says so")
         check(Coach.system.contains("unless the summary says it counts the rest of the day too"), "and the coach is told to go by that")
+    }
+
+    /// The coach writing plans: what is asked for, in which shape, and how the answer is read. No key
+    /// and no network here either.
+    static func coachPlans() throws {
+        func json(_ text: String) -> Data { Data(text.utf8) }
+        let model = Coach.Model(id: "opus-new", name: "Opus New", line: "opus", maxTokens: 128000)
+        var wish = Coach.PlanWish()
+        check(wish.text == "Write me 3 workout plans, one for each day I train in a week.\nMy aim: build muscle. I train in a gym with barbells, dumbbells and machines. Each workout should fit into about 60 minutes.",
+              "what is asked for, in words")
+        wish.days = 1
+        wish.goal = .strength
+        wish.place = .body
+        wish.minutes = 45
+        wish.note = "  sore left shoulder  "
+        check(wish.text == "Write me one workout plan.\nMy aim: get stronger. I train with no equipment, only my body's own weight. Each workout should fit into about 45 minutes.\nAlso: sore left shoulder",
+              "and with what to work around")
+
+        let asked = Coach.planRequest(key: "test-key", model: model, summary: "SUMMARY", wish: wish)
+        let sent = String(decoding: asked.httpBody ?? Data(), as: UTF8.self)
+        let body = try JSONSerialization.jsonObject(with: asked.httpBody ?? Data()) as? [String: Any] ?? [:]
+        let words = ((body["messages"] as? [[String: Any]])?.first)?["content"] as? String ?? ""
+        check(asked.httpMethod == "POST" && asked.url == Coach.messagesURL && asked.value(forHTTPHeaderField: "Authorization") == "Bearer test-key"
+              && Set(body.keys) == ["model", "max_tokens", "system", "messages", "output_config"] && body["max_tokens"] as? Int == 12000
+              && body["system"] as? String == Coach.planSystem, "plans are asked for like a question, with the shape of the answer")
+        check(words.hasPrefix("Write me one workout plan.") && words.contains("Chest: 1 Bench press, 2 Incline press, 3 Chest fly, 4 Push-up, 5 Dip")
+              && words.contains("Core: 27 Crunch, 28 Leg raise") && !words.contains("Other exercise") && words.hasSuffix("My readings from WristLink:\n\nSUMMARY"),
+              "with the exercises by number and the summary")
+        let format = (body["output_config"] as? [String: Any])?["format"] as? [String: Any]
+        let schema = format?["schema"] as? [String: Any]
+        let plan = ((schema?["properties"] as? [String: Any])?["plans"] as? [String: Any])?["items"] as? [String: Any]
+        let line = ((plan?["properties"] as? [String: Any])?["lines"] as? [String: Any])?["items"] as? [String: Any]
+        let exercise = (line?["properties"] as? [String: Any])?["exercise"] as? [String: Any]
+        check(format?["type"] as? String == "json_schema" && Set(format?.keys.map { $0 } ?? []) == ["type", "schema"]
+              && schema?["required"] as? [String] == ["note", "plans"] && plan?["required"] as? [String] == ["about", "lines", "name"]
+              && line?["required"] as? [String] == ["exercise", "kg", "reps", "sets"]
+              && [schema, plan, line].allSatisfy { $0?["additionalProperties"] as? Bool == false && $0?["type"] as? String == "object" }
+              && exercise?["enum"] as? [Int] == Array(1...28), "every object names all its keys, and an exercise is one of the list")
+        // Anthropic writes an answer's keys in the schema's order: a plan and a line must not end on a sentence
+        check(sent.contains(#""properties":{"about":"#) && sent.contains(#""properties":{"exercise":"#) && sent.contains(#""properties":{"note":"#)
+              && !sent.contains("minimum") && !sent.contains("maximum") && !sent.contains("maxItems"),
+              "the keys go out in the alphabet's order, and without the limits the API refuses")
+
+        func reply(_ text: String, reason: String = "end_turn") -> Data {
+            let message: [String: Any] = [
+                "type": "message", "role": "assistant",
+                "content": [["type": "thinking", "thinking": ""], ["type": "text", "text": text]],
+                "stop_reason": reason, "usage": ["input_tokens": 1500, "cache_read_input_tokens": 200, "output_tokens": 800],
+            ]
+            return (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
+        }
+        let written = """
+            {"note": " Two days apart. ", "plans": [
+              {"about": "Chest and back.", "lines": [
+                 {"exercise": 1, "kg": 61.3, "reps": 8, "sets": 4}, {"exercise": 6, "kg": null, "reps": 500, "sets": 0},
+                 {"exercise": 99, "kg": 20, "reps": 10, "sets": 3}, {"exercise": 10, "kg": 900, "reps": 5, "sets": 30},
+                 {"exercise": 4, "kg": 0, "reps": 15, "sets": 3}],
+               "name": "  Upper body, the long way round and then some  "},
+              {"about": "Nothing that is on the list.", "lines": [{"exercise": 29, "kg": 10, "reps": 10, "sets": 3}], "name": "Other"},
+              {"about": "", "lines": [{"exercise": 11, "kg": 72.5, "reps": 8, "sets": 4}], "name": " "},
+              {"about": "One too many.", "lines": [{"exercise": 12, "kg": 100, "reps": 10, "sets": 3}], "name": "Legs again"}
+            ]}
+            """
+        let answer = try Coach.plans(from: reply(written), status: 200, most: 2)
+        func lines(_ day: Coach.PlanAnswer.Day) -> [String] { day.plan.items.map { "\($0.exercise) \($0.text)" } }
+        check(answer.days.count == 2 && answer.note == "Two days apart." && answer.inputTokens == 1700 && answer.outputTokens == 800,
+              "as many plans as were asked for, with the note")
+        check(answer.days[0].plan.name == "Upper body, the long way round" && answer.days[0].about == "Chest and back."
+              && lines(answer.days[0]) == ["1 4 \u{d7} 8, 61.5 kg", "6 1 \u{d7} 100", "10 20 \u{d7} 5, 500 kg", "4 3 \u{d7} 15"],
+              "a plan is kept within what the watch holds, and a line that isn't on the list is left out")
+        check(answer.days[1].plan.name == "Plan 2" && lines(answer.days[1]) == ["11 4 \u{d7} 8, 72.5 kg"],
+              "a plan left without lines is dropped, and one without a name gets one")
+        check(try Coach.plans(from: reply(written), status: 200).days.map(\.plan.name) == ["Upper body, the long way round", "Plan 2", "Legs again"],
+              "without a number asked for, all of them come")
+        check(PlanCode.encode(answer.days.map(\.plan)).count > 2, "and the watch can be sent them")
+
+        func failure(_ data: Data, _ status: Int = 200) -> Coach.Failure? {
+            do {
+                _ = try Coach.plans(from: data, status: status)
+                return nil
+            } catch {
+                return error as? Coach.Failure
+            }
+        }
+        check(failure(reply(written, reason: "max_tokens")) == .unfinished && failure(reply("", reason: "schema_enforcement_failed")) == .mismatch
+              && failure(reply(written, reason: "schema_enforcement_failed")) == .mismatch
+              && failure(reply("Here are your plans!")) == .mismatch && failure(reply(#"{"note": "", "plans": []}"#)) == .mismatch,
+              "plans that were cut short or aren't plans are told apart, and only an answer that ended by itself is read")
+        let refused = json(#"{"type": "message", "content": [], "stop_reason": "refusal", "stop_details": {"type": "refusal", "category": null, "explanation": "Not this."}, "usage": {"input_tokens": 5, "output_tokens": 0}}"#)
+        let wrongKey = json(#"{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}"#)
+        check(failure(refused) == .refused("Not this.") && failure(wrongKey, 401) == .key("invalid x-api-key") && failure(Data(), 529) == .busy,
+              "the other failures are the same as for a question")
+        check(Coach.Failure.unfinished.message.contains("fewer workouts") && Coach.Failure.mismatch.message == "The answer didn't come out as plans. Ask again.", "in plain words")
+
+        let push = Plan(name: "Push day", items: [Plan.Item(exercise: 1, sets: 4, reps: 10, kg: 60), Plan.Item(exercise: 4, sets: 3, reps: 15)])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let summary = Coach.summary(store: ReadingStore(), plans: [push, Plan(name: "Empty")], now: Date(timeIntervalSince1970: 1_800_000_000), calendar: calendar)
+        check(summary.contains("Workout plans in the app, which the watch leads through set by set:\nPush day: Bench press 4 \u{d7} 10, 60 kg; Push-up 3 \u{d7} 15.")
+              && !summary.contains("Empty"), "the coach is told the plans there are")
+        check(!Coach.summary(store: ReadingStore(), now: Date(timeIntervalSince1970: 1_800_000_000), calendar: calendar).contains("Workout plans"), "and nothing about plans when there are none")
+        // To read in the build's log: this is what goes out when plans are asked for
+        print("--- what the coach is sent for plans ---\n\(Coach.planQuestion(wish: wish, summary: "(the summary)"))\n---")
     }
 
     /// The app's own folder has a space in its name too.

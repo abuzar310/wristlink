@@ -40,6 +40,7 @@ struct WorkoutsView: View {
     private var link = WatchLink.shared
     private var health = AppleHealth.shared
     @State private var path = NavigationPath()
+    @State private var askingCoach = false
 
     init() {
         #if DEBUG
@@ -66,11 +67,11 @@ struct WorkoutsView: View {
                                 Text("On the watch, open Workout and pick one. It shows here when the watch and this iPhone are together.")
                             }
                         }
-                        PlansCard(add: newPlan)
+                        PlansCard(add: newPlan) { askingCoach = true }
                     } else {
                         if health.state == .on && health.workouts == .notAsked { HealthOffer() }
                         WeekCard(workouts: workouts)
-                        PlansCard(add: newPlan)
+                        PlansCard(add: newPlan) { askingCoach = true }
                         let lifts = Strength.lifts(workouts)
                         if !lifts.isEmpty { StrengthCard(lifts: lifts) }
                         Text("History").font(.title3.bold()).padding(.top, 8).padding(.leading, 4)
@@ -97,6 +98,7 @@ struct WorkoutsView: View {
                 case .plan(let id): PlanView(id: id)
                 }
             }
+            .sheet(isPresented: $askingCoach) { CoachPlanSheet() }
         }
     }
 

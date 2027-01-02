@@ -4,14 +4,16 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
 
 - **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
   services iOS has built in (ANCS and AMS). A workout mode with heart rate zones, an effort score, and sets noted
-  with their exercise and weight, which can follow a plan from the iPhone app set by set. A Today tile with steps,
-  calories, effort and recovery. Based on [WatchBridge](https://github.com/WasThatRudy/watchbridge).
+  with their exercise and weight, which can follow a plan from the iPhone app set by set. The day's effort counts
+  the workouts and what the heart does outside them. A Today tile with steps, calories, effort and recovery.
+  Settings lists what the watch itself says an app can measure on it. Based on
+  [WatchBridge](https://github.com/WasThatRudy/watchbridge).
 - **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and
   workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
   of every exercise. Workout plans are written here (exercise, sets, reps, weight) and sent to the watch. It copies
   the readings and the workouts (not the calories) to Apple Health where the app's signature allows it.
-- **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, on the user's own Claude
-  API key. See [What leaves the iPhone](#what-leaves-the-iphone).
+- **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, and writes workout
+  plans when asked, on the user's own Claude API key. See [What leaves the iPhone](#what-leaves-the-iphone).
 
 **To install, see [INSTALL.md](INSTALL.md).**
 
@@ -56,10 +58,12 @@ over Bluetooth and stay in the app, and in Apple Health if that is turned on.
 
 The Coach is off until the user pastes in their own Claude API key, which is kept in the iPhone's Keychain only. Each
 question they then ask goes to Anthropic's API with a summary in words: today's recovery, the last seven days, the
-workouts of two weeks and the best sets. The app shows that exact text under **See What's Sent**. No model is named in
+workouts of two weeks, the best sets and the workout plans. Asking it for plans sends the same, with what the plans
+are to be for and the list of exercises. The app shows that exact text under **See What's Sent**, and the plans it
+gets back are saved only if the user keeps them. No model is named in
 the code: the app asks Anthropic which models the key can use and takes the newest of the opus line, unless the user
 picks another. Anthropic bills the key's account for each question. The recovery and effort numbers are WristLink's own
-estimates, and the Coach's answers are suggestions, not medical advice.
+estimates, and the Coach's answers and plans are suggestions, not medical advice.
 
 ## Licence
 

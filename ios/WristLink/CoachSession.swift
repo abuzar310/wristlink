@@ -47,11 +47,21 @@ final class CoachSession {
         let at: Date
     }
 
+    /// Plans Claude wrote, until they are kept or dropped. They aren't kept between launches.
+    struct Offer: Equatable {
+        let answer: Coach.PlanAnswer
+        let model: String
+    }
+
     private(set) var hasKey: Bool
     private(set) var models: [Coach.Model] = []
     private(set) var busy = false
     private(set) var problem: String?
     private(set) var said: Said?
+
+    private(set) var writing = false
+    private(set) var planProblem: String?
+    private(set) var offer: Offer?
 
     /// The model the user picked, if any. Otherwise the newest of the opus line is asked.
     private(set) var chosenModel: String?
@@ -145,6 +155,8 @@ final class CoachSession {
         models = []
         said = nil
         problem = nil
+        offer = nil
+        planProblem = nil
         for key in [Keys.question, Keys.answer, Keys.by, Keys.at, Keys.tokensIn, Keys.tokensOut, Keys.cut, Keys.models, Keys.listed] {
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -159,12 +171,7 @@ final class CoachSession {
         problem = nil
         defer { busy = false }
         do {
-            // Models come and go: the list is the key's own, and a day old at most
-            let listed = UserDefaults.standard.object(forKey: Keys.listed) as? Date
-            if models.isEmpty || listed == nil || listed!.timeIntervalSinceNow < -Self.listAge {
-                keep(try await fetchModels(key: key))
-            }
-            guard let model = model else { throw Coach.Failure.noModels }
+            let model = try await currentModel(key: key)
             let (data, response) = try await Self.web.data(for: Coach.askRequest(key: key, model: model, summary: summary, question: question))
             let answer = try Coach.answer(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
             let new = Said(question: question, answer: answer, model: model.name, at: .now)
@@ -180,6 +187,51 @@ final class CoachSession {
         } catch {
             problem = Self.words(for: error)
         }
+    }
+
+    /// Asks for workout plans, with the summary of the readings and what they are to be for. Only
+    /// ever called by a tap. What comes back waits in [offer] for the user to look over.
+    @MainActor
+    func writePlans(_ wish: Coach.PlanWish, most: Int, summary: String) async {
+        guard !busy, !writing, let key = KeyStore.read() else { return }
+        writing = true
+        planProblem = nil
+        defer { writing = false }
+        do {
+            let model = try await currentModel(key: key)
+            func fetch() async throws -> Coach.PlanAnswer {
+                let (data, response) = try await Self.web.data(for: Coach.planRequest(key: key, model: model, summary: summary, wish: wish))
+                return try Coach.plans(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0, most: most)
+            }
+            let answer: Coach.PlanAnswer
+            do {
+                answer = try await fetch()
+            } catch Coach.Failure.mismatch {
+                // Anthropic's guide: an answer that missed its shape is thrown away, and asking again can work
+                answer = try await fetch()
+            }
+            offer = Offer(answer: answer, model: model.name)
+        } catch {
+            planProblem = Self.words(for: error)
+        }
+    }
+
+    /// The plans on offer were kept, or aren't wanted.
+    @MainActor
+    func dropOffer() {
+        offer = nil
+        planProblem = nil
+    }
+
+    /// The model to ask. Models come and go: the list is the key's own, and a day old at most.
+    @MainActor
+    private func currentModel(key: String) async throws -> Coach.Model {
+        let listed = UserDefaults.standard.object(forKey: Keys.listed) as? Date
+        if models.isEmpty || listed == nil || listed!.timeIntervalSinceNow < -Self.listAge {
+            keep(try await fetchModels(key: key))
+        }
+        guard let model else { throw Coach.Failure.noModels }
+        return model
     }
 
     private func fetchModels(key: String) async throws -> [Coach.Model] {
@@ -209,5 +261,33 @@ extension CoachSession {
                 cutShort: false, inputTokens: 1240, outputTokens: 610),
             model: "Claude (sample)", at: .now.addingTimeInterval(-300))
     }
+
+    /// Plans as the coach might write them, for the same.
+    func pretendPlans() {
+        pretend()
+        func line(_ exercise: Exercise, _ sets: Int, _ reps: Int, _ kg: Double? = nil) -> Plan.Item {
+            Plan.Item(exercise: exercise.rawValue, sets: sets, reps: reps, kg: kg)
+        }
+        offer = Offer(
+            answer: Coach.PlanAnswer(
+                days: [
+                    .init(plan: Plan(name: "Upper body", items: [line(.benchPress, 4, 8, 60), line(.barbellRow, 4, 8, 50), line(.shoulderPress, 3, 10, 30), line(.latPulldown, 3, 10, 47.5), line(.bicepsCurl, 3, 12, 12.5)]),
+                          about: "Chest, back and shoulders, with the bench a little under your best."),
+                    .init(plan: Plan(name: "Lower body", items: [line(.squat, 4, 8, 72.5), line(.romanianDeadlift, 3, 10, 60), line(.legPress, 3, 12), line(.calfRaise, 3, 15), line(.legRaise, 3, 12)]),
+                          about: "Legs and core, starting from the squats you did last week."),
+                ],
+                note: "Do them on days that aren't next to each other, and rest a day after the lower body. When every set of a line comes easily two workouts running, add 2.5 kg to it.",
+                inputTokens: 1890, outputTokens: 940),
+            model: "Claude (sample)")
+    }
 }
 #endif
+
+extension Coach.Goals {
+    /// The daily goals as they are set on the Today screen.
+    static var saved: Coach.Goals {
+        let saved = UserDefaults.standard
+        func goal(_ key: String, _ usual: Double) -> Double { saved.object(forKey: key) as? Double ?? usual }
+        return Coach.Goals(steps: goal("goalSteps", 8000), kilometres: goal("goalDistance", 5), sleepHours: goal("goalSleep", 8))
+    }
+}

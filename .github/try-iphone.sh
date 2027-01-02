@@ -52,6 +52,9 @@ open_with 24-effort-sample 8 -demo 1 -screen effort
 # The coach without a key, then with a made-up answer: the simulator has no key, and nothing is sent
 open_with 16-coach-sample 8 -demo 1 -screen coach
 open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer
+# Asking the coach for plans, and the plans it might write
+open_with 25-coach-plan-sample 8 -demo 1 -screen coach-plan
+open_with 26-coach-plans-sample 8 -demo 1 -screen coach-plans
 # Apple Health turned on before workouts could be copied: the screen and the card that ask for them
 open_with 19-health-sample 8 -demo 1 -screen health
 open_with 20-workouts-offer-sample 8 -demo 1 -screen workouts-offer
