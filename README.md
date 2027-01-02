@@ -44,7 +44,9 @@ base64 -w0 watch.keystore
 ## What has been tested
 
 The builds, the unit tests, and that both apps open and show their screens in emulators. The emulators have no
-Bluetooth, so pairing, notifications, calls, music and health sync have to be tried on the real watch and iPhone. The
+Bluetooth, so pairing, notifications, calls, music, health sync and the workout as it goes have to be tried on the real
+watch and iPhone, and the heart rate for gym machines with a real machine. Heart alerts are tested as a rule against
+made-up readings: how often a real watch measures at rest decides how soon one comes. The
 builds have no Claude API key, so the Coach's requests and the reading of its answers are tested against sample
 answers, not against Anthropic.
 WatchBridge, the base of the watch app, was tested by its authors on a Galaxy Watch7.
