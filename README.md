@@ -15,8 +15,9 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
   workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
   of every exercise, with the weight to try next. Workout plans are written here (exercise, sets, reps, weight) and
   sent to the watch. A week report sets each week against the one before: workouts, effort, recovery, sleep, steps,
-  the sets each group of muscles got, and new bests. It copies the readings and the workouts (not the calories) to
-  Apple Health where the app's signature allows it.
+  the sets each group of muscles got, and new bests. While a workout runs on the watch, the Workouts tab shows it
+  as it goes: heart rate, zone, time, calories and effort. It copies the readings and the workouts (not the
+  calories) to Apple Health where the app's signature allows it.
 - **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, and writes workout
   plans when asked, on the user's own Claude API key. See [What leaves the iPhone](#what-leaves-the-iphone).
 
@@ -54,7 +55,9 @@ The watch is the Bluetooth server for health readings; `HealthLinkProtocol.kt` d
 the iPhone has confirmed it stored them. When it asks, the iPhone app says which record types it knows, and the watch
 keeps the others: an app can confirm only what it can store. Workout plans go the other way, in pieces with a
 checksum, and the watch answers with the checksum of the plans it keeps, so the iPhone app sends them only when they
-differ and knows when a watch app is too old to take them.
+differ and knows when a watch app is too old to take them. The workout as it goes is asked for by the iPhone app
+for less than a minute at a time, and only while its Workouts tab is in front: the watch then measures the heart
+rate every few seconds with its screen off too, which costs battery, and stops by itself when nobody asks any more.
 
 ## What leaves the iPhone
 

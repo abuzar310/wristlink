@@ -82,6 +82,7 @@ struct Checks {
         try recovery()
         progression()
         try week()
+        liveWorkout()
         try file()
 
         let store = ReadingStore()
@@ -147,6 +148,40 @@ struct Checks {
         check(bench.last.volume == 65 * 8 + 60 * 12 && bench.oneRepMax == 60 * (1 + 12.0 / 30), "volume and the one rep estimate")
         check(lifts[1].best.set.reps == 20 && !lifts[1].isNewBest && lifts[1].oneRepMax == nil, "without a weight the reps count")
         check(WorkoutSet(reps: 1, kg: 100).oneRepMax == 100 && WorkoutSet(reps: 30, kg: 50).oneRepMax == 70, "one rep is the weight itself, and many reps count as twelve")
+    }
+
+    /// The same bytes as in the watch app's HealthLinkTest.kt. Change both together.
+    static func liveWorkout() {
+        check(LinkProtocol.live(seconds: 45) == Data([6, 45]) && LinkProtocol.live(seconds: 0) == Data([6, 0])
+              && LinkProtocol.live(seconds: 900) == Data([6, 255]), "asking for the workout as it goes, and to stop")
+        var a = FrameAssembler()
+        guard case .live(let going?)? = a.add(bytes("15020192038e070000d4004a650480abc30d10")) else {
+            return check(false, "a workout as it goes decodes")
+        }
+        check(going.phase == .going && going.kind == .strength && going.heartRate == 146 && going.zone == 3 && going.seconds == 1934
+              && going.calories == 212 && going.effort == 7.4 && going.dayEffort == 10.1 && going.sets == 4
+              && going.averageHeartRate == 128 && going.maxHeartRate == 171 && going.limit == 195
+              && going.target == EffortTarget(from: 13, to: 16), "a workout as it goes decodes")
+        guard case .live(let paused?)? = a.add(bytes("15030100008e070000d4004a650480abc30d10")) else {
+            return check(false, "a pause decodes")
+        }
+        check(paused.phase == .paused && paused.heartRate == nil && paused.zone == 0 && paused.seconds == 1934, "a pause has no heart rate")
+        check(a.add(bytes("15" + String(repeating: "00", count: 18))) == .live(nil), "no workout is said as well")
+        check(a.add(bytes("150201")) == nil, "a frame cut short is left alone")
+
+        // It may come in the middle of a batch, and changes nothing about it
+        _ = a.add(bytes("100701004668699b010000004668699b0100000000914202004668699b010000e0d96c699b0100000080a043"))
+        _ = a.add(bytes("15020192038e070000d4004a650480abc30d10"))
+        if case .batch(7, 2, _, _, _)? = a.add(bytes("1107020006601874")) {
+            check(true, "the batch around it is whole")
+        } else {
+            check(false, "the batch around it is whole")
+        }
+
+        let said = Date(timeIntervalSince1970: 1_767_000_000)
+        check(going.elapsed(at: said.addingTimeInterval(6.4), since: said) == 1940 && paused.elapsed(at: said.addingTimeInterval(60), since: said) == 1934
+              && going.elapsed(at: said.addingTimeInterval(-5), since: said) == 1934, "the clock runs on between the watch's words, and stands still in a pause")
+        check(LiveWorkout.clock(1934) == "32:14" && LiveWorkout.clock(5534) == "1:32:14" && LiveWorkout.clock(-3) == "0:00", "the time reads as on the watch")
     }
 
     /// The same cases as ProgressTest.kt in the watch app. Change both together.

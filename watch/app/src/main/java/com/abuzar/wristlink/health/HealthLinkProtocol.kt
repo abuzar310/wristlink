@@ -1,11 +1,14 @@
 package com.abuzar.wristlink.health
 
+import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.PlanCodec
+import com.abuzar.wristlink.workout.WorkoutState
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 import java.util.zip.CRC32
+import kotlin.math.roundToInt
 
 /**
  * How the iPhone app fetches readings. The watch is the GATT server. Everything is little endian,
@@ -25,6 +28,10 @@ import java.util.zip.CRC32
  *                                   fit one write. Pieces with the same transfer number follow each other.
  *   0x05 PLANS_END [transfer u8][length u16][crc32 u32 over all the pieces]
  *                                   that was all: keep them in place of the plans here, then say PLANS_STATE
+ *   0x06 LIVE [seconds u8]          the iPhone app's live screen is up: say LIVE_STATE now, and again whenever
+ *                                   the workout changes, for so many seconds (60 at most, 0 to stop). The app
+ *                                   asks again before they are over, so a screen that went away without a word
+ *                                   stops costing battery by itself. Versions before this ignore it.
  * Watch to iPhone (DATA, notifications):
  *   0x10 RECORDS [batch u8][records, 21 bytes each]
  *   0x11 END     [batch u8][count u16][crc32 u32 over the batch's record bytes]
@@ -36,6 +43,14 @@ import java.util.zip.CRC32
  *                                   takes them: versions before plans never say it, and ignore PLANS. It
  *                                   has to come with every PULL, because the iPhone app reads a PULL
  *                                   answered without it as an old watch app.
+ *   0x15 LIVE_STATE [phase u8][kind u8][heart rate u8][zone u8][seconds u32][kcal u16][effort u8][day effort u8]
+ *                   [sets u8][average u8][highest u8][limit u8][target from u8][target to u8]
+ *                                   the workout as it is now, only while LIVE holds. Phase is 0 for no
+ *                                   workout (the rest is then 0 too), 1 starting, 2 going, 3 paused. Kind is
+ *                                   the place in WorkoutKind counted from 1. A heart rate of 0 is none right
+ *                                   now. The efforts are times ten, the limit is the highest heart rate the
+ *                                   zones go by, and a target of 0 to 0 is none. It is not a record: nothing
+ *                                   is stored or confirmed, and the newest one replaces the one before.
  */
 object HealthLinkProtocol {
     val SERVICE: UUID = UUID.fromString("521b7443-b550-4dd7-849e-a08623dd0301")
@@ -48,12 +63,17 @@ object HealthLinkProtocol {
     const val SCORE: Byte = 0x03
     const val PLANS: Byte = 0x04
     const val PLANS_END: Byte = 0x05
+    const val LIVE: Byte = 0x06
 
     const val RECORDS: Byte = 0x10
     const val END: Byte = 0x11
     const val EMPTY: Byte = 0x12
     const val HINT: Byte = 0x13
     const val PLANS_STATE: Byte = 0x14
+    const val LIVE_STATE: Byte = 0x15
+
+    /** The longest the iPhone app can ask for the workout as it goes, in seconds. */
+    const val MAX_LIVE_SECONDS = 60
 
     private const val HEADER = 2
 
@@ -78,6 +98,26 @@ object HealthLinkProtocol {
 
     fun plansState(crc: Long): ByteArray =
         ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).put(PLANS_STATE).putInt(crc.toInt()).array()
+
+    /** The workout as it is at [nowMs], as a LIVE_STATE frame. Small enough for any link. */
+    fun liveState(s: WorkoutState, nowMs: Long): ByteArray {
+        fun u8(value: Int) = value.coerceIn(0, 255).toByte()
+        val frame = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN).put(LIVE_STATE)
+        val phase = when (s.phase) {
+            WorkoutState.Phase.NONE -> return frame.array()
+            WorkoutState.Phase.STARTING -> 1
+            WorkoutState.Phase.ACTIVE -> 2
+            WorkoutState.Phase.PAUSED -> 3
+        }
+        return frame
+            .put(u8(phase)).put(u8(s.kind.ordinal + 1)).put(u8(s.heartRate ?: 0)).put(u8(s.zone))
+            .putInt((s.elapsedMs(nowMs) / 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
+            .putShort((s.calories?.roundToInt() ?: 0).coerceIn(0, 0xFFFF).toShort())
+            .put(u8((Effort.score(s.load) * 10).roundToInt())).put(u8((s.dayEffort * 10).roundToInt()))
+            .put(u8(s.sets.size)).put(u8(s.averageHeartRate ?: 0)).put(u8(s.maxHeartRate ?: 0)).put(u8(s.limit))
+            .put(u8(s.target?.from?.toInt() ?: 0)).put(u8(s.target?.to?.toInt() ?: 0))
+            .array()
+    }
 }
 
 /** Puts the pieces of the plans back together as they come from the iPhone app. */

@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.health.services.client.ExerciseUpdateCallback
 import androidx.health.services.client.HealthServices
 import androidx.health.services.client.data.Availability
+import androidx.health.services.client.data.BatchingMode
 import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.DataTypeAvailability
@@ -32,12 +33,14 @@ import com.abuzar.wristlink.timer.RestTimer
 import com.abuzar.wristlink.ui.WorkoutActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -108,6 +111,15 @@ class WorkoutService : Service() {
         /** The workout that just ended, for its summary. */
         val finished = MutableStateFlow<Workout?>(null)
 
+        /**
+         * Who wants the heart rate as it comes, such as the iPhone app's live screen. With the screen
+         * off Wear OS saves a workout's readings up for minutes. While someone is listed here it is
+         * asked to hand them over every few seconds instead, which costs battery.
+         */
+        private val listeners = MutableStateFlow<Set<String>>(emptySet())
+
+        fun setLive(who: String, on: Boolean) = listeners.update { if (on) it + who else it - who }
+
         /** The plan that workout followed. Set before [finished] is. */
         @Volatile
         var finishedPlan: Plan? = null
@@ -173,6 +185,8 @@ class WorkoutService : Service() {
     private val store by lazy { WorkoutStore(this) }
     private var lastReadingMs = 0L
     private var draftSavedMs = 0L
+    private var listening: Job? = null
+    private var oftener = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -220,6 +234,7 @@ class WorkoutService : Service() {
             ).await()
             Log.i(TAG, "Recording ${type.name} with ${types.map { it.name }}")
             store.draft = _state.value.toWorkout()
+            followListeners()
         } catch (e: Exception) {
             Log.e(TAG, "Couldn't start the workout", e)
             stop("The watch couldn't start the workout")
@@ -242,7 +257,43 @@ class WorkoutService : Service() {
         )
         val ours = runCatching { client.getCurrentExerciseInfoAsync().await().exerciseTrackedStatus }.getOrNull() ==
             ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS
-        if (ours) client.setUpdateCallback(callback) else finish()
+        if (ours) {
+            client.setUpdateCallback(callback)
+            // The app was stopped in the middle: the pace it had asked for may still hold
+            followListeners(unsure = true)
+        } else {
+            finish()
+        }
+    }
+
+    /**
+     * From now until the workout ends, the heart rate comes oftener while someone wants it live. A new
+     * workout starts at the usual pace. With [unsure] the pace is set once whatever it is thought to be.
+     */
+    private fun followListeners(unsure: Boolean = false) {
+        listening?.cancel()
+        oftener = false
+        listening = scope.launch {
+            var force = unsure
+            listeners.collect {
+                pace(it.isNotEmpty(), force)
+                force = false
+            }
+        }
+    }
+
+    private suspend fun pace(often: Boolean, force: Boolean = false) {
+        if ((often == oftener && !force) || _state.value.phase == WorkoutState.Phase.NONE) return
+        runCatching {
+            val mode = BatchingMode.HEART_RATE_5_SECONDS
+            if (often && mode !in client.getCapabilitiesAsync().await().supportedBatchingModeOverrides) {
+                Log.i(TAG, "This watch keeps its own pace for the heart rate")
+                return
+            }
+            client.overrideBatchingModesForActiveExerciseAsync(if (often) setOf(mode) else emptySet()).await()
+            oftener = often
+            Log.i(TAG, if (often) "Heart rate every few seconds, for a listener" else "Heart rate at the usual pace again")
+        }.onFailure { Log.w(TAG, "Couldn't change how often the heart rate comes", it) }
     }
 
     private val callback = object : ExerciseUpdateCallback {

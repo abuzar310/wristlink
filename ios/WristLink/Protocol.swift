@@ -27,6 +27,11 @@ enum LinkProtocol {
         return Data([0x02, batch, UInt8(n & 0xFF), UInt8(n >> 8)])
     }
 
+    /// Asks the watch for the workout as it goes, for so many seconds: it answers at once, and again
+    /// whenever the workout changes. Asked again before they are over, and with 0 to stop. A watch app
+    /// from before this doesn't answer.
+    static func live(seconds: Int) -> Data { Data([0x06, UInt8(clamping: seconds)]) }
+
     /// The writes that carry the plans' bytes (PlanCode makes those) to the watch: pieces that each fit
     /// one write, then the end with their length and checksum. The watch answers the end by saying
     /// which plans it keeps now.
@@ -134,6 +139,8 @@ struct FrameAssembler {
         case damaged
         /// The checksum of the plans the watch keeps, 0 for none. Only a watch app that takes plans says it.
         case plans(UInt32)
+        /// The workout on the watch right now, nil for none. Only said while the app asks for it.
+        case live(LiveWorkout?)
     }
 
     private var batch: UInt8?
@@ -175,9 +182,71 @@ struct FrameAssembler {
             // Not a part of a batch, and may come in the middle of one: what is collected stays
             guard f.count >= 5 else { return nil }
             return .plans(UInt32(f[1]) | UInt32(f[2]) << 8 | UInt32(f[3]) << 16 | UInt32(f[4]) << 24)
+        case 0x15:
+            // Not a part of a batch either
+            guard f.count >= LiveWorkout.size else { return nil }
+            return .live(LiveWorkout(frame: f))
         default:
             return nil
         }
+    }
+}
+
+/// A workout on the watch as it is right now. Mirrors LIVE_STATE in the watch app's HealthLinkProtocol.kt.
+/// It is only ever shown: nothing of it is stored.
+struct LiveWorkout: Equatable {
+    enum Phase: UInt8 {
+        case starting = 1, going, paused
+    }
+
+    /// Bytes on the wire.
+    static let size = 19
+
+    var phase: Phase
+    var kind: Workout.Kind
+    /// Nil while the watch can't read it, as in a pause.
+    var heartRate: Int?
+    /// 1 to 5, or 0 under half of the highest heart rate.
+    var zone: Int
+    /// How long it has gone without the pauses, when the watch said so.
+    var seconds: Int
+    var calories: Int
+    /// The workout's own, and today's with it.
+    var effort, dayEffort: Double
+    var sets: Int
+    var averageHeartRate, maxHeartRate: Int?
+    /// The highest heart rate the zones go by.
+    var limit: Int
+    var target: EffortTarget?
+
+    /// Nil for a frame that says there is no workout.
+    init?(frame f: [UInt8]) {
+        guard f.count >= LiveWorkout.size, f[0] == 0x15, let phase = Phase(rawValue: f[1]) else { return nil }
+        func some(_ byte: UInt8) -> Int? { byte == 0 ? nil : Int(byte) }
+        self.phase = phase
+        kind = Workout.Kind(rawValue: Int(f[2])) ?? .other
+        heartRate = some(f[3])
+        zone = min(Int(f[4]), 5)
+        seconds = Int(UInt32(f[5]) | UInt32(f[6]) << 8 | UInt32(f[7]) << 16 | UInt32(f[8]) << 24)
+        calories = Int(f[9]) | Int(f[10]) << 8
+        effort = Double(f[11]) / 10
+        dayEffort = Double(f[12]) / 10
+        sets = Int(f[13])
+        averageHeartRate = some(f[14])
+        maxHeartRate = some(f[15])
+        limit = Int(f[16])
+        target = f[17] == 0 && f[18] == 0 ? nil : EffortTarget(from: Double(f[17]), to: Double(f[18]))
+    }
+
+    /// How long it has gone at a moment after the watch's word of it came. A pause stands still.
+    func elapsed(at now: Date, since said: Date) -> Int {
+        phase == .going ? seconds + Swift.max(0, Int(now.timeIntervalSince(said))) : seconds
+    }
+
+    /// 1934 is "32:14", and an hour more "1:32:14".
+    static func clock(_ seconds: Int) -> String {
+        let s = Swift.max(seconds, 0)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 

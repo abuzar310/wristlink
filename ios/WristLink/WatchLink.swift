@@ -38,6 +38,10 @@ final class WatchLink: NSObject {
     /// False once a watch app has gone through a sync without a word about plans: it is too old to
     /// take them. Nil while that isn't known.
     private(set) var watchTakesPlans = UserDefaults.standard.object(forKey: Keys.takesPlans) as? Bool
+    /// The workout on the watch right now, while a screen here asks for it. Nil without one.
+    private(set) var live: LiveWorkout?
+    /// When the watch last said anything about that. The workout's clock is counted on from here.
+    private(set) var liveAt = Date.distantPast
 
     var isSetUp: Bool { UserDefaults.standard.string(forKey: Keys.watch) != nil }
 
@@ -65,6 +69,12 @@ final class WatchLink: NSObject {
     private var plansSent: UInt32?
     private var planTransfer: UInt8 = 0
     private var plansLater: DispatchWorkItem?
+    private var wantsLive = false
+    private var liveTimer: Timer?
+
+    /// The watch is asked for this long at a time, and again well before it is over. If this app goes
+    /// away without a word, the watch stops by itself when the time is up.
+    private static let liveLease = 45, liveEvery: TimeInterval = 20
 
     // MARK: From the app
 
@@ -123,6 +133,34 @@ final class WatchLink: NSObject {
         let later = DispatchWorkItem { [weak self] in self?.sendPlans() }
         plansLater = later
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: later)
+    }
+
+    /// A screen that shows the workout as it goes is up, or gone. While one is up the watch is asked
+    /// for it again and again, which also has the watch measure oftener with its screen off: that
+    /// costs the watch battery, so only a screen in front of the user asks.
+    func showLive(_ wanted: Bool) {
+        guard wanted != wantsLive else { return }
+        wantsLive = wanted
+        liveTimer?.invalidate()
+        liveTimer = nil
+        if wanted {
+            askLive()
+            liveTimer = Timer.scheduledTimer(withTimeInterval: Self.liveEvery, repeats: true) { [weak self] _ in self?.askLive() }
+        } else {
+            sendLive(seconds: 0)
+            live = nil
+        }
+    }
+
+    private func askLive() {
+        // Every request is answered. Nothing for this long: the watch is away, or its app is from before this
+        if live != nil, liveAt.timeIntervalSinceNow < -3 * Self.liveEvery { live = nil }
+        sendLive(seconds: Self.liveLease)
+    }
+
+    private func sendLive(seconds: Int) {
+        guard let watch, let control, watch.state == .connected else { return }
+        watch.writeValue(LinkProtocol.live(seconds: seconds), for: control, type: .withResponse)
     }
 
     // MARK: Finding and connecting
@@ -262,9 +300,15 @@ final class WatchLink: NSObject {
 
     private func received(_ frame: Data) {
         let event = assembler.add(frame)
+        // The workout as it goes is no part of a sync, and mustn't keep a stalled one waiting
+        if case .live(let workout)? = event {
+            live = wantsLive ? workout : nil
+            liveAt = .now
+            return
+        }
         if status == .syncing { expectAnswer() }
         switch event {
-        case nil:
+        case nil, .live:
             break
         case .batch(let id, let count, let readings, let parts, let totals):
             do {
@@ -380,6 +424,7 @@ extension WatchLink: CBCentralManagerDelegate {
         guard p.identifier == watch?.identifier else { return }
         note("Disconnected\(error.map { ": \($0.localizedDescription)" } ?? "")")
         control = nil
+        live = nil
         assembler.reset()
         syncTimeout?.cancel()
         if let code = (error as? CBError)?.code, code == .peerRemovedPairingInformation || code == .encryptionTimedOut {
@@ -443,6 +488,7 @@ extension WatchLink: CBPeripheralDelegate {
         heardOfPlans = false
         plansSent = nil
         pull()
+        if wantsLive { askLive() }
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -464,6 +510,11 @@ extension WatchLink {
         lastSync = .now.addingTimeInterval(-120)
         watchTakesPlans = true
         plansOnWatch = PlanCode.crc(PlanStore.shared.plans)
+        if Demo.screen?.hasPrefix("workouts-live") == true {
+            // Going, strength, 146 in zone 3, 32:14, 212 kcal, effort 7.4 and 10.1 for the day, 4 sets
+            live = LiveWorkout(frame: [0x15, 2, 1, 146, 3, 0x8E, 0x07, 0, 0, 212, 0, 74, 101, 4, 128, 171, 195, 13, 16])
+            liveAt = .now
+        }
     }
 }
 #endif

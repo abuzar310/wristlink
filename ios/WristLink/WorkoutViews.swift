@@ -33,12 +33,16 @@ struct WorkoutsView: View {
     private var health = AppleHealth.shared
     @State private var path = NavigationPath()
     @State private var askingCoach = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// This tab is the one in front.
+    @State private var shown = false
 
     init() {
         #if DEBUG
         if Demo.screen == "workout", let first = ReadingStore.shared.workouts().first { _path = State(initialValue: NavigationPath([first])) }
         if Demo.screen == "strength" { _path = State(initialValue: NavigationPath([StrengthPage.lift(Exercise.benchPress.rawValue)])) }
         if Demo.screen == "workouts-week" { _path = State(initialValue: NavigationPath([WeekPage.report])) }
+        if Demo.screen == "workouts-live" { _path = State(initialValue: NavigationPath([LivePage.workout])) }
         if Demo.screen?.hasPrefix("plan-") == true, let first = PlanStore.shared.plans.first {
             _path = State(initialValue: NavigationPath([PlanPage.plan(first.id)]))
         }
@@ -52,6 +56,9 @@ struct WorkoutsView: View {
             let workouts = ReadingStore.shared.workouts()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if let live = link.live {
+                        NavigationLink(value: LivePage.workout) { LiveCard(workout: live, said: link.liveAt) }
+                    }
                     if workouts.isEmpty {
                         Card {
                             ContentUnavailableView {
@@ -92,8 +99,19 @@ struct WorkoutsView: View {
                 }
             }
             .navigationDestination(for: WeekPage.self) { _ in WeekView() }
+            .navigationDestination(for: LivePage.self) { _ in LiveView() }
             .sheet(isPresented: $askingCoach) { CoachPlanSheet() }
         }
+        // The watch is asked for the workout as it goes only while this tab is in front of the user
+        .onAppear {
+            shown = true
+            link.showLive(scenePhase == .active)
+        }
+        .onDisappear {
+            shown = false
+            link.showLive(false)
+        }
+        .onChange(of: scenePhase) { _, now in link.showLive(shown && now == .active) }
     }
 
     private func newPlan() {

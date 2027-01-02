@@ -35,6 +35,7 @@ import com.abuzar.wristlink.notification.CallNotificationHandler
 import com.abuzar.wristlink.notification.NotificationActionReceiver
 import com.abuzar.wristlink.notification.NotificationRenderer
 import com.abuzar.wristlink.settings.SettingsManager
+import com.abuzar.wristlink.workout.WorkoutService
 import com.abuzar.wristlink.workout.WorkoutStore
 import com.abuzar.wristlink.tile.ConnectionTileService
 import com.abuzar.wristlink.tile.MediaTileService
@@ -270,6 +271,8 @@ class WristLinkService : Service() {
         // Health readings for the iPhone app
         health.open()
         serviceScope.launch { healthDb.pending.collect { if (it > 0) health.hint() } }
+        // The workout as it goes, for the iPhone app's live screen while that is up
+        serviceScope.launch { WorkoutService.state.collect { health.workoutChanged() } }
         // Be visible to the paired phone while it isn't connected, or while the iPhone app has
         // yet to find the watch
         serviceScope.launch {

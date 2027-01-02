@@ -14,13 +14,16 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.abuzar.wristlink.tile.TodayTileService
+import com.abuzar.wristlink.workout.WorkoutService
 import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Hands the watch's readings to the WristLink iPhone app over the same paired Bluetooth link that
@@ -39,11 +42,14 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
         private const val BATCH = 200
         private const val HINT_EVERY_MS = 30_000L
         private const val SEND_TIMEOUT_S = 5L
+
+        /** Under this name the workout service is told that the iPhone app is watching. */
+        private const val LIVE_LISTENER = "iphone"
     }
 
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val io = Executors.newSingleThreadExecutor()
+    private val io = Executors.newSingleThreadScheduledExecutor()
     private val sent = Semaphore(0)
 
     @Volatile
@@ -61,6 +67,14 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private var maxFrame = 0
     private var lastHintAt = 0L
     private val planTransfer = PlanTransfer()
+    private var liveExpiry: ScheduledFuture<*>? = null
+
+    /** Until when the iPhone app wants the workout as it goes, on the clock that only goes forward. 0 for not at all. */
+    @Volatile
+    private var liveUntil = 0L
+
+    /** A workout state is already in line to be sent. The newest is read when its turn comes, so one is enough. */
+    private val liveQueued = AtomicBoolean(false)
 
     private val _appConnected = MutableStateFlow(false)
 
@@ -134,7 +148,45 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
     private fun setPhone(device: BluetoothDevice?) {
         phone = device
         _appConnected.value = device != null
-        if (device == null) sent.release() // Don't leave a send waiting for a phone that's gone
+        if (device == null) {
+            endLive() // Nobody is watching any more
+            sent.release() // Don't leave a send waiting for a phone that's gone
+        }
+    }
+
+    /**
+     * The iPhone app's live screen wants the workout as it goes, for so many seconds. It is answered at
+     * once, with a workout or without, which is also how the app knows this watch app can do it.
+     */
+    private fun live(seconds: Int) {
+        liveExpiry?.cancel(false)
+        liveExpiry = null
+        if (seconds <= 0) return endLive()
+        val lasts = minOf(seconds, HealthLinkProtocol.MAX_LIVE_SECONDS)
+        liveUntil = SystemClock.elapsedRealtime() + lasts * 1000L
+        // While someone watches, the workout service asks Wear OS for the heart rate every few seconds
+        WorkoutService.setLive(LIVE_LISTENER, true)
+        liveExpiry = runCatching {
+            io.schedule(Runnable { if (SystemClock.elapsedRealtime() >= liveUntil) endLive() }, lasts + 1L, TimeUnit.SECONDS)
+        }.getOrNull()
+        send(HealthLinkProtocol.liveState(WorkoutService.state.value, System.currentTimeMillis()))
+    }
+
+    private fun endLive() {
+        liveUntil = 0L
+        WorkoutService.setLive(LIVE_LISTENER, false)
+    }
+
+    /** The workout changed: pass it on if the iPhone app is watching. */
+    fun workoutChanged() {
+        if (liveUntil == 0L || phone == null) return
+        if (!liveQueued.compareAndSet(false, true)) return
+        onIo {
+            liveQueued.set(false)
+            if (liveUntil != 0L && SystemClock.elapsedRealtime() < liveUntil) {
+                send(HealthLinkProtocol.liveState(WorkoutService.state.value, System.currentTimeMillis()))
+            }
+        }
     }
 
     private fun onIo(block: () -> Unit) {
@@ -200,6 +252,7 @@ class HealthLinkServer(private val context: Context, private val db: HealthDb) {
                     TodayTileService.requestUpdate(context)
                 }
             }
+            command.size >= 2 && command[0] == HealthLinkProtocol.LIVE -> live(command[1].toInt() and 0xFF)
             command.size >= 2 && command[0] == HealthLinkProtocol.PLANS -> planTransfer.piece(command, SystemClock.elapsedRealtime())
             command.size >= 8 && command[0] == HealthLinkProtocol.PLANS_END -> {
                 val plans = planTransfer.end(command)

@@ -1,10 +1,12 @@
 package com.abuzar.wristlink.health
 
+import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.Exercise
 import com.abuzar.wristlink.workout.PlanCodec
 import com.abuzar.wristlink.workout.Workout
 import com.abuzar.wristlink.workout.WorkoutKind
 import com.abuzar.wristlink.workout.WorkoutSet
+import com.abuzar.wristlink.workout.WorkoutState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -152,6 +154,27 @@ class HealthLinkTest {
 
         assertEquals("147cd900f9", hex(HealthLinkProtocol.plansState(4177582460L)))
         assertEquals("1400000000", hex(HealthLinkProtocol.plansState(0)))
+    }
+
+    /** The same bytes as in the iPhone app's ProtocolChecks.swift. Change both together. */
+    @Test
+    fun `the workout as it goes is one small frame`() {
+        val going = WorkoutState(
+            WorkoutState.Phase.ACTIVE, WorkoutKind.STRENGTH, startMs = 1_767_000_000_000, heartRate = 146, averageHeartRate = 128,
+            maxHeartRate = 171, calories = 212.4, load = 95.6, sets = List(4) { WorkoutSet(10, Exercise.BENCH_PRESS, 60.0) },
+            loadBefore = 48.7, target = Effort.target(74), activeMs = 1_934_000, limit = 195
+        )
+        // Going, strength, 146 in zone 3, 32:14, 212 kcal, effort 7.4 and 10.1 for the day, 4 sets, 128 and 171, 195, 13 to 16
+        assertEquals("15020192038e070000d4004a650480abc30d10", hex(HealthLinkProtocol.liveState(going, 1_767_000_000_000 + 2_000_000)))
+        // A pause says so, and the time stands still
+        val paused = going.copy(phase = WorkoutState.Phase.PAUSED, heartRate = null, checkpointMs = 1_767_000_000_000)
+        assertEquals("15030100008e070000d4004a650480abc30d10", hex(HealthLinkProtocol.liveState(paused, 1_767_000_000_000 + 2_500_000)))
+        // While it runs, the time is counted on from the last word of Wear OS
+        val running = going.copy(checkpointMs = 1_767_000_000_000)
+        assertEquals("15020192039007", hex(HealthLinkProtocol.liveState(running, 1_767_000_000_000 + 2_000)).take(14))
+        // Without a workout there is only that to say
+        assertEquals("15" + "00".repeat(18), hex(HealthLinkProtocol.liveState(WorkoutState(), 1_767_000_000_000)))
+        assertEquals(19, HealthLinkProtocol.liveState(going, 0).size)
     }
 
     @Test
