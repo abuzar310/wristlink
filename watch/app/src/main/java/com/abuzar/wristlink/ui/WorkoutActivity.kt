@@ -29,7 +29,9 @@ import com.abuzar.wristlink.timer.RestTimer
 import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
 import com.abuzar.wristlink.ui.screens.ExercisePicker
 import com.abuzar.wristlink.ui.screens.GoalsScreen
+import com.abuzar.wristlink.ui.screens.HeartAlertScreen
 import com.abuzar.wristlink.ui.screens.HistoryScreen
+import com.abuzar.wristlink.ui.screens.PlanPreview
 import com.abuzar.wristlink.ui.screens.ReplaceWorkoutScreen
 import com.abuzar.wristlink.ui.screens.SetScreen
 import com.abuzar.wristlink.ui.screens.Today
@@ -38,6 +40,7 @@ import com.abuzar.wristlink.ui.screens.WorkoutSummary
 import com.abuzar.wristlink.ui.theme.WristLinkTheme
 import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.Plan
+import com.abuzar.wristlink.workout.Progress
 import com.abuzar.wristlink.workout.WorkoutKind
 import com.abuzar.wristlink.workout.WorkoutService
 import com.abuzar.wristlink.workout.WorkoutState
@@ -72,7 +75,15 @@ class WorkoutActivity : ComponentActivity() {
                 val replace = replacing
                 when {
                     state.phase != WorkoutState.Phase.NONE -> Active(state)
-                    done != null -> WorkoutSummary(done, WorkoutService.finishedPlan) { WorkoutService.finished.value = null }
+                    done != null -> {
+                        // What it beat is looked up once: every workout before this one
+                        val bests = remember(done) {
+                            runCatching {
+                                Progress.newBests(done, WorkoutStore(this).workouts().filter { it.startMs != done.startMs })
+                            }.getOrDefault(emptyList())
+                        }
+                        WorkoutSummary(done, WorkoutService.finishedPlan, bests) { WorkoutService.finished.value = null }
+                    }
                     replace != null -> ReplaceWorkoutScreen(
                         onStart = {
                             replacing = null
@@ -114,19 +125,33 @@ class WorkoutActivity : ComponentActivity() {
                     onPauseOrDispose { }
                 }
                 val today = remember(resumes) { today(store) }
+                val plans = remember(resumes) { store.plans() }
                 WorkoutMenu(
                     today, problem,
-                    plans = remember(resumes) { store.plans() },
+                    plans = plans,
+                    heart = remember(resumes) { heartLimits(store) },
                     onStart = { begin(it) },
-                    onPlan = { begin(WorkoutKind.STRENGTH, it) },
+                    // A look at what the plan asks for comes first
+                    onPlan = { nav.navigate("plan/${plans.indexOf(it)}") },
                     onHistory = { nav.navigate("history") },
-                    onGoals = { nav.navigate("goals") }
+                    onGoals = { nav.navigate("goals") },
+                    onHeart = { nav.navigate("heart") }
                 )
+            }
+            composable("plan/{index}") { entry ->
+                val plan = remember { store.plans().getOrNull(entry.arguments?.getString("index")?.toIntOrNull() ?: -1) }
+                if (plan != null) PlanPreview(plan) { begin(WorkoutKind.STRENGTH, plan) }
             }
             composable("history") { HistoryScreen(remember { store.workouts() }) }
             composable("goals") { GoalsScreen(store) }
+            composable("heart") { HeartAlertScreen(store) }
         }
     }
+
+    /** "Above 120 · below 45", or "Off". */
+    private fun heartLimits(store: WorkoutStore): String = listOfNotNull(
+        store.heartHigh.takeIf { it > 0 }?.let { "above $it" }, store.heartLow.takeIf { it > 0 }?.let { "below $it" }
+    ).joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }
 
     private fun today(store: WorkoutStore) = Today(
         store.stepsToday(), store.stepsGoal, store.caloriesToday(), store.caloriesGoal, Effort.score(store.loadToday()),
@@ -142,6 +167,9 @@ class WorkoutActivity : ComponentActivity() {
         // The next set is of what the last one was, until another exercise is picked. A plan says what it is instead.
         var exercise by remember { mutableStateOf(state.sets.lastOrNull()?.exercise ?: store.recentExercises().firstOrNull()) }
         val next = state.plan?.next(state.sets)
+        // What was done before, for the weight to try
+        val history = remember { store.workouts() }
+        val plans = remember { store.plans() }
         BackHandler(enabled = addingSet || picking) { if (picking) picking = false else addingSet = false }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var restMs by remember { mutableLongStateOf(RestTimer.remainingMs(context)) }
@@ -164,14 +192,31 @@ class WorkoutActivity : ComponentActivity() {
         } else if (addingSet) {
             // The plan's reps and weight, for as long as the set is of the exercise the plan asks for
             val planned = next?.takeIf { it.item.exercise == exercise }
+            val of = exercise
+            // The rest picked for this exercise, or the usual one
+            var rest by remember(of) { mutableIntStateOf(store.restSeconds(of) ?: RestTimer.lastDurationSeconds(context)) }
+            // More weight than the last time, if that went well. Once a set of it is done today, today's weight leads.
+            val tryKg = remember(of, planned, state.sets.size) {
+                of?.takeIf { e -> state.sets.none { it.exercise == e } }?.let { e ->
+                    val goal = planned?.item?.reps ?: plans.firstNotNullOfOrNull { plan -> plan.items.firstOrNull { it.exercise == e } }?.reps
+                    Progress.next(e, Progress.lastSets(e, history), goal)?.takeIf { it.heavier }?.kg
+                }
+            }
             SetScreen(
                 number = state.sets.size + 1,
-                exercise = exercise,
+                exercise = of,
                 firstReps = remember(planned) { planned?.item?.reps ?: store.lastReps },
-                firstKg = remember(exercise, planned) { planned?.item?.kg?.takeIf { it > 0 } ?: store.lastKg(exercise) },
+                firstKg = remember(of, planned) { planned?.item?.kg?.takeIf { it > 0 } ?: store.lastKg(of) },
                 planned = planned?.let { "set ${it.number}/${it.item.sets}" },
-                restSeconds = remember { RestTimer.lastDurationSeconds(context) },
+                tryKg = tryKg,
+                restSeconds = rest,
                 onExercise = { picking = true },
+                onRest = of?.let { e ->
+                    {
+                        rest = RestTimer.nextPreset(rest)
+                        store.setRestSeconds(e, rest)
+                    }
+                },
                 onSave = { set ->
                     WorkoutService.addSet(context, set)
                     restMs = RestTimer.remainingMs(context)

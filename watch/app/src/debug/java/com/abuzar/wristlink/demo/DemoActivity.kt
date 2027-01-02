@@ -22,7 +22,9 @@ import com.abuzar.wristlink.ui.screens.OnboardingScreen
 import com.abuzar.wristlink.ui.screens.PairingContent
 import com.abuzar.wristlink.ui.screens.ActiveWorkoutScreen
 import com.abuzar.wristlink.ui.screens.ExercisePicker
+import com.abuzar.wristlink.ui.screens.HeartAlertScreen
 import com.abuzar.wristlink.ui.screens.HistoryScreen
+import com.abuzar.wristlink.ui.screens.PlanPreview
 import com.abuzar.wristlink.ui.screens.SetScreen
 import com.abuzar.wristlink.ui.screens.Today
 import com.abuzar.wristlink.ui.screens.WorkoutMenu
@@ -87,6 +89,14 @@ class DemoActivity : ComponentActivity() {
                     )
                     "workout-plan-set" -> SetScreen(3, Exercise.BENCH_PRESS, 10, 62.5, 90, planned = "set 3/4")
                     "workout-summary-plan" -> WorkoutSummary(sampleResult, samplePlans[0])
+                    // A plan before it is started, a weight to try, a set that beat every one before, and the heart limits
+                    "workout-plan-preview" -> PlanPreview(samplePlans[0])
+                    "workout-set-try" -> SetScreen(1, Exercise.BENCH_PRESS, 10, 62.5, 120, planned = "set 1/4", tryKg = 65.0)
+                    "workout-best" -> ActiveWorkoutScreen(
+                        sampleWorkout.copy(heartRate = 121, newBest = sampleSets[3]), 1_990_000, restMs = 72_000
+                    )
+                    "workout-summary-best" -> WorkoutSummary(sampleResult, bests = listOf(sampleSets[3]))
+                    "heart-alerts" -> HeartAlertScreen(WorkoutStore(this))
                     "workout-history" -> HistoryScreen(listOf(sampleResult, sampleResult.copy(kind = WorkoutKind.TREADMILL, sets = emptyList())))
                     "camera" -> CameraRemoteContent("Open Camera on iPhone", Color.White, true, 0, 3)
                     "timer" -> RunningTimer("1:05", 0.72f)

@@ -55,6 +55,8 @@ data class WorkoutState(
     val zoneMs: List<Long> = List(5) { 0L },
     val load: Double = 0.0,
     val sets: List<WorkoutSet> = emptyList(),
+    /** The last set, if it beat every set of its exercise before it. Shown while its rest runs. */
+    val newBest: WorkoutSet? = null,
     /** What the workout follows, if it was started from a plan. */
     val plan: Plan? = null,
     /** Today's load before this workout, from earlier ones and the rest of the day: the target is for the whole day. */
@@ -124,16 +126,24 @@ class WorkoutService : Service() {
         fun resume(context: Context) = send(context, ACTION_RESUME)
         fun end(context: Context) = send(context, ACTION_END)
 
-        /** Notes a set and starts the rest timer. */
+        /** Notes a set and starts the rest timer: the rest picked for its exercise, or the usual one. */
         fun addSet(context: Context, set: WorkoutSet) {
             val s = _state.value
             if (s.phase == WorkoutState.Phase.NONE) return
-            _state.value = s.copy(sets = s.sets + set)
-            WorkoutStore(context).apply {
-                noteSet(set)
-                draft = _state.value.toWorkout()
+            val store = WorkoutStore(context)
+            // Against every set before it, today's too
+            val best = runCatching { Progress.isNewBest(set, store.workouts().flatMap { it.sets } + s.sets) }.getOrDefault(false)
+            _state.value = s.copy(sets = s.sets + set, newBest = set.takeIf { best })
+            store.noteSet(set)
+            store.draft = _state.value.toWorkout()
+            RestTimer.start(context, store.restSeconds(set.exercise) ?: RestTimer.lastDurationSeconds(context), remember = false)
+            if (best) {
+                // Two quick taps, unlike the end of a rest or the day's target
+                runCatching {
+                    context.getSystemService(VibratorManager::class.java).defaultVibrator
+                        .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 70, 90, 70), -1))
+                }
             }
-            RestTimer.start(context, RestTimer.lastDurationSeconds(context))
         }
 
         /** Another app, such as Samsung Health, is recording; starting here would end that. */

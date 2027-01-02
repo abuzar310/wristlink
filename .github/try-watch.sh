@@ -79,6 +79,13 @@ adb shell cat /sdcard/ui.xml | grep -c "Ready to Pair" || { echo "::error::The p
 adb shell am start -n $APP/.ui.MediaActivity; shot 05-music
 adb shell am start -n $APP/.ui.CameraRemoteActivity; shot 06-camera
 adb shell am start -n $APP/.ui.RestTimerActivity; shot 09-timer
+# The heart rate limits: the screen, and a high limit picked, so the readings from here on are checked against it
+adb shell am start -n $APP/.ui.WorkoutActivity; sleep 4
+tap_text "Heart alerts"; shot 09-heart-alerts
+tap_text "High, at rest, higher"; sleep 1
+adb shell input swipe 220 170 220 350 200; shot 09-heart-alerts-on 2
+on_screen 'text="100"'
+adb shell input keyevent BACK; sleep 2
 # A real workout, with the virtual watch's made-up heart rate
 adb shell am start -n $APP/.ui.WorkoutActivity; shot 11-workout-menu
 tap_text "Strength"; shot 11-workout-running 25
@@ -104,7 +111,7 @@ if [ -n "$INDEX" ]; then
 fi
 # Sample content, from the debug build
 adb install -r "$DEMO"
-for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history workout-plan workout-plan-rest workout-plan-long workout-plan-done workout-plan-set workout-summary-plan; do
+for s in welcome home music call talking camera timer connecting paired workout-menu workout workout-rest workout-paused workout-target workout-set workout-set-body workout-exercise workout-summary workout-history workout-plan workout-plan-rest workout-plan-long workout-plan-done workout-plan-set workout-summary-plan workout-plan-preview workout-set-try workout-best workout-summary-best heart-alerts; do
   adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen $s >/dev/null
   shot "10-sample-$s"
 done
@@ -121,7 +128,11 @@ for p in BODY_SENSORS ACTIVITY_RECOGNITION POST_NOTIFICATIONS BODY_SENSORS_BACKG
 done
 adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen plans-live >/dev/null; sleep 2
 adb shell am start -W -n $APP.debug/$APP.ui.WorkoutActivity >/dev/null; sleep 5
-tap_text "Push day"; shot 13-plan-running 25
+# A plan shows what it asks for first, and starts from there
+tap_text "Push day"; shot 13-plan-preview
+on_screen "Incline press"
+adb shell input swipe 220 170 220 350 200; adb shell input swipe 220 170 220 350 200; sleep 1
+tap_text "Start"; shot 13-plan-running 25
 on_screen "Bench press 1/4"
 tap_text "Set done"; shot 13-plan-set
 on_screen "Bench press"; on_screen "62.5"; on_screen "set 1/4"
@@ -138,6 +149,8 @@ adb shell input swipe 220 330 220 120 1000; shot 13-plan-summary-down 2
 on_screen "4 of 13 planned sets done"
 adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
 adb logcat -d | grep -A6 "Couldn't count the day's effort" && { echo "::error::The day's effort couldn't be counted"; FAILED=1; }
+adb logcat -d | grep -A6 "Couldn't check the heart rate limits" && { echo "::error::The heart rate limits couldn't be checked"; FAILED=1; }
+adb logcat -d | grep "HealthListener: Heart rate" || echo "No heart rate notice on the virtual watch this time (it needs ten minutes above the limit at rest)"
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"
 [[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }

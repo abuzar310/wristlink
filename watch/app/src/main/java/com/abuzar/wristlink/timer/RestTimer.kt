@@ -38,12 +38,16 @@ object RestTimer {
 
     private const val REQUEST_CODE = 100
 
-    fun start(context: Context, durationSeconds: Int) {
+    /**
+     * [remember] makes this the duration that "Repeat" and the next set start from. A rest that was
+     * picked for one exercise isn't remembered that way: it belongs to that exercise only.
+     */
+    fun start(context: Context, durationSeconds: Int, remember: Boolean = true) {
         val endTime = System.currentTimeMillis() + durationSeconds * 1000L
-        prefs(context).edit()
-            .putLong(KEY_END_TIME, endTime)
-            .putInt(KEY_LAST_DURATION, durationSeconds)
-            .apply()
+        prefs(context).edit().apply {
+            putLong(KEY_END_TIME, endTime)
+            if (remember) putInt(KEY_LAST_DURATION, durationSeconds)
+        }.apply()
         scheduleAlarm(context, endTime)
         RestTimerTileService.requestUpdate(context)
     }
@@ -80,6 +84,9 @@ object RestTimer {
 
     fun lastDurationSeconds(context: Context): Int =
         prefs(context).getInt(KEY_LAST_DURATION, DEFAULT_DURATION_S)
+
+    /** The preset after a duration, and the first one after the last. */
+    fun nextPreset(seconds: Int): Int = PRESETS_S.firstOrNull { it > seconds } ?: PRESETS_S.first()
 
     /** The finish buzz, shared by the alarm receiver and the in-activity fallback. */
     fun vibrateFinished(context: Context) {

@@ -46,6 +46,7 @@ import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.abuzar.wristlink.R
+import com.abuzar.wristlink.health.HeartAlert
 import com.abuzar.wristlink.ui.components.CapsuleButton
 import com.abuzar.wristlink.ui.components.Footnote
 import com.abuzar.wristlink.ui.components.ListRow
@@ -82,10 +83,13 @@ fun WorkoutMenu(
     today: Today,
     problem: String? = null,
     plans: List<Plan> = emptyList(),
+    /** The heart rate limits in a few words, such as "Above 120". */
+    heart: String? = null,
     onStart: (WorkoutKind) -> Unit = {},
     onPlan: (Plan) -> Unit = {},
     onHistory: () -> Unit = {},
-    onGoals: () -> Unit = {}
+    onGoals: () -> Unit = {},
+    onHeart: () -> Unit = {}
 ) {
     WatchList {
         item { ScreenTitle("Workout") }
@@ -117,8 +121,9 @@ fun WorkoutMenu(
         }
         item { ListRow("History", icon = R.drawable.ic_timer, tint = Sys.Orange, onClick = onHistory) }
         item { ListRow("Age and goals", icon = R.drawable.ic_settings, tint = Sys.Gray, onClick = onGoals) }
+        item { ListRow("Heart alerts", heart, icon = R.drawable.ic_notif_health, tint = Sys.Red, onClick = onHeart) }
         item { Footnote("Effort is the whole day's: workouts, and what your heart does outside them. That part, steps and calories need Health sync. Calories include what your body burns at rest. Recovery comes from the iPhone app, and the effort to aim for goes by it.") }
-        item { Footnote("When you note a set, hold − or + to change the weight by 10 kg.") }
+        item { Footnote("When you note a set, hold − or + to change the weight by 10 kg, and hold Save to pick another rest for that exercise.") }
         if (plans.isEmpty()) item { Footnote("Plans you make in the iPhone app show up here, and lead you through a workout set by set.") }
     }
 }
@@ -163,15 +168,19 @@ fun ActiveWorkoutScreen(
                 style = MaterialTheme.typography.display1.copy(fontFeatureSettings = "tnum"),
                 color = color
             )
+            // A set that beat every one before it is said while its rest runs
+            val best = state.newBest?.takeIf { restMs > 0 && !paused }
             Text(
                 when {
                     paused -> "Paused"
                     state.phase == WorkoutState.Phase.STARTING -> "Starting…"
+                    best != null -> "New best · ${best.text}"
                     state.zone > 0 -> "Zone ${state.zone} · ${Effort.ZONE_NAMES[state.zone - 1]}"
                     else -> "BPM"
                 },
-                style = MaterialTheme.typography.caption1,
-                color = Sys.Secondary
+                style = MaterialTheme.typography.caption1.copy(fontFeatureSettings = "tnum"),
+                color = if (best != null) Sys.Yellow else Sys.Secondary,
+                maxLines = 1
             )
             val target = state.target
             val plan = state.plan
@@ -258,8 +267,9 @@ private const val KG_MAX = 500.0
 /**
  * What the set was: the exercise on top, then its weight and its reps. Saving it starts the rest.
  * Everything is on one screen, sized to stay clear of the round edge, so a set takes no scrolling.
- * Holding a weight button moves it by 10 kg.
+ * Holding a weight button moves it by 10 kg, and holding the save button picks another rest.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SetScreen(
     number: Int,
@@ -269,7 +279,11 @@ fun SetScreen(
     restSeconds: Int,
     /** Where a plan is with this exercise, such as "set 2/4", instead of the workout's count of sets. */
     planned: String? = null,
+    /** A weight to try ([com.abuzar.wristlink.workout.Progress]). It is said for as long as the weight shown is less. */
+    tryKg: Double? = null,
     onExercise: () -> Unit = {},
+    /** Holding the save button asks for the next rest there is. */
+    onRest: (() -> Unit)? = null,
     onSave: (WorkoutSet) -> Unit = {},
     onCancel: () -> Unit = {}
 ) {
@@ -291,8 +305,15 @@ fun SetScreen(
                 .clickable(onClickLabel = "Change exercise", role = Role.Button, onClick = onExercise)
                 .padding(horizontal = 10.dp, vertical = 3.dp)
         )
+        val trying = tryKg?.takeIf { it > kg }
         StepRow(
-            value = if (kg > 0) formatKg(kg) else "Body", unit = if (kg > 0) "kg" else "weight", width = 180.dp,
+            value = if (kg > 0) formatKg(kg) else "Body",
+            unit = when {
+                trying != null -> "kg · try ${formatKg(trying)}"
+                kg > 0 -> "kg"
+                else -> "weight"
+            },
+            unitColor = if (trying != null) Sys.Green else Sys.Secondary, width = 180.dp,
             lessLabel = "Less weight", moreLabel = "More weight",
             onLess = { kg = (kg - KG_STEP).coerceAtLeast(0.0) }, onMore = { kg = (kg + KG_STEP).coerceAtMost(KG_MAX) },
             onLessHold = { kg = (kg - KG_JUMP).coerceAtLeast(0.0) }, onMoreHold = { kg = (kg + KG_JUMP).coerceAtMost(KG_MAX) }
@@ -304,7 +325,10 @@ fun SetScreen(
         )
         Box(
             Modifier.width(150.dp).height(40.dp).clip(CircleShape).background(Sys.Green)
-                .clickable(role = Role.Button) { onSave(WorkoutSet(reps, exercise, kg)) },
+                .combinedClickable(
+                    role = Role.Button, onLongClickLabel = "Another rest", onLongClick = onRest,
+                    onClick = { onSave(WorkoutSet(reps, exercise, kg)) }
+                ),
             contentAlignment = Alignment.Center
         ) {
             Text("Save, rest ${formatDuration(restSeconds * 1000L)}", style = MaterialTheme.typography.button, maxLines = 1)
@@ -329,13 +353,14 @@ private fun StepRow(
     onLess: () -> Unit,
     onMore: () -> Unit,
     onLessHold: (() -> Unit)? = null,
-    onMoreHold: (() -> Unit)? = null
+    onMoreHold: (() -> Unit)? = null,
+    unitColor: Color = Sys.Secondary
 ) {
     Row(Modifier.width(width), verticalAlignment = Alignment.CenterVertically) {
         HoldButton(R.drawable.ic_remove, lessLabel, onLess, onLessHold)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.title1.copy(fontFeatureSettings = "tnum"), maxLines = 1)
-            Text(unit, style = MaterialTheme.typography.caption3, color = Sys.Secondary, maxLines = 1)
+            Text(unit, style = MaterialTheme.typography.caption3, color = unitColor, maxLines = 1)
         }
         HoldButton(R.drawable.ic_add, moreLabel, onMore, onMoreHold)
     }
@@ -372,6 +397,49 @@ fun ExercisePicker(recent: List<Exercise>, onPick: (Exercise) -> Unit = {}) {
     }
 }
 
+/** What a plan asks for, to look over before it is started. */
+@Composable
+fun PlanPreview(plan: Plan, onStart: () -> Unit = {}) {
+    WatchList {
+        item { ScreenTitle(plan.title) }
+        item { CapsuleButton("Start", onStart, color = Sys.Green) }
+        for (line in plan.items) {
+            item { ListRow(line.exercise.title, line.text) }
+        }
+        item { Footnote("${plan.summary}. The watch leads you through it set by set. Another order is fine: it keeps count by exercise.") }
+    }
+}
+
+/** The limits for a notice about the heart rate outside workouts. Off until one is picked. */
+@Composable
+fun HeartAlertScreen(store: WorkoutStore) {
+    WatchList {
+        item { ScreenTitle("Heart alerts") }
+        item { Chooser("High, at rest", HeartAlert.HIGH_LIMITS, store.heartHigh) { store.heartHigh = it } }
+        item { Chooser("Low", HeartAlert.LOW_LIMITS, store.heartLow) { store.heartLow = it } }
+        item { Footnote("The watch taps you when your heart rate stays above the high limit for ten minutes while you aren't moving much, or below the low one for ten minutes. Never during a workout.") }
+        item { Footnote("It needs Health sync, and can come some minutes late: Wear OS hands the readings over in batches. WristLink is not a medical device. If you feel unwell, don't wait for a notice.") }
+    }
+}
+
+/** One of a few values, with 0 shown as "Off". */
+@Composable
+private fun Chooser(label: String, options: List<Int>, first: Int, onChange: (Int) -> Unit) {
+    var index by remember { mutableIntStateOf(options.indexOf(first).coerceAtLeast(0)) }
+    fun move(by: Int) {
+        index = (index + by).coerceIn(options.indices)
+        onChange(options[index])
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIconButton(R.drawable.ic_remove, "$label, lower", { move(-1) }, 44.dp)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (options[index] == 0) "Off" else "${options[index]}", style = MaterialTheme.typography.title2)
+            Text(label, style = MaterialTheme.typography.caption2, color = Sys.Secondary, textAlign = TextAlign.Center)
+        }
+        RoundIconButton(R.drawable.ic_add, "$label, higher", { move(1) }, 44.dp)
+    }
+}
+
 @Composable
 fun ReplaceWorkoutScreen(onStart: () -> Unit = {}, onCancel: () -> Unit = {}) {
     WatchList {
@@ -382,8 +450,9 @@ fun ReplaceWorkoutScreen(onStart: () -> Unit = {}, onCancel: () -> Unit = {}) {
     }
 }
 
+/** [bests] are the sets that beat everything before this workout. */
 @Composable
-fun WorkoutSummary(workout: Workout, plan: Plan? = null, onDone: () -> Unit = {}) {
+fun WorkoutSummary(workout: Workout, plan: Plan? = null, bests: List<WorkoutSet> = emptyList(), onDone: () -> Unit = {}) {
     WatchList {
         item { ScreenTitle(workout.kind.title) }
         item {
@@ -404,6 +473,9 @@ fun WorkoutSummary(workout: Workout, plan: Plan? = null, onDone: () -> Unit = {}
                     icon = R.drawable.ic_check, tint = if (did >= plan.totalSets) Sys.Green else Sys.Indigo
                 )
             }
+        }
+        for (best in bests) {
+            item { ListRow("New best", "${best.exercise?.title ?: "Set"} · ${best.text}", icon = R.drawable.ic_check, tint = Sys.Yellow) }
         }
         item { ValueRow("Time", formatDuration(workout.durationMs)) }
         workout.calories?.let { item { ValueRow("Calories", "${it.toInt()} kcal") } }

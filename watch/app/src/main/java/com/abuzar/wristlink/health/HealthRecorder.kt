@@ -1,10 +1,15 @@
 package com.abuzar.wristlink.health
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.health.services.client.HealthServices
 import androidx.health.services.client.PassiveListenerService
@@ -14,7 +19,9 @@ import androidx.health.services.client.data.IntervalDataPoint
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
+import com.abuzar.wristlink.R
 import com.abuzar.wristlink.tile.TodayTileService
+import com.abuzar.wristlink.ui.WorkoutActivity
 import com.abuzar.wristlink.workout.DayLoad
 import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.WorkoutStore
@@ -103,6 +110,10 @@ class HealthListenerService : PassiveListenerService() {
 
         /** Wear OS may hand over two batches at once. */
         private val EFFORT_LOCK = Any()
+        private val ALERT_LOCK = Any()
+
+        private const val ALERT_CHANNEL = "heart_alert"
+        private const val ALERT_TAG = "heart"
     }
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
@@ -126,6 +137,64 @@ class HealthListenerService : PassiveListenerService() {
         save(HealthRecord.compact(records))
         saveToday(boot, dataPoints)
         runCatching { countEffort(heartRates) }.onFailure { Log.e(TAG, "Couldn't count the day's effort", it) }
+        runCatching {
+            val walked = dataPoints.getData(DataType.STEPS).map {
+                HeartAlert.Steps(it.getStartInstant(boot).toEpochMilli(), it.getEndInstant(boot).toEpochMilli(), it.value.toInt())
+            }
+            watchHeart(heartRates, walked)
+        }.onFailure { Log.e(TAG, "Couldn't check the heart rate limits", it) }
+    }
+
+    /**
+     * Tells of a heart rate that stays past a limit outside workouts ([HeartAlert]). Nothing happens
+     * until the user picks a limit under Workout, Heart alerts.
+     */
+    private fun watchHeart(heartRates: List<DayLoad.Reading>, walked: List<HeartAlert.Steps>) {
+        if (heartRates.isEmpty() && walked.isEmpty()) return
+        val store = WorkoutStore(this)
+        val limits = HeartAlert.Limits(store.heartHigh, store.heartLow)
+        if (!limits.any) return
+        synchronized(ALERT_LOCK) {
+            val before = store.heartAlert
+            val since = (heartRates.minOfOrNull { it.atMs } ?: System.currentTimeMillis()) - HeartAlert.MAX_GAP_MS
+            val (after, notices) = before.add(heartRates, walked, limits) { store.busy(since) }
+            if (after != before) store.heartAlert = after
+            for (notice in notices) tell(notice)
+        }
+    }
+
+    private fun tell(notice: HeartAlert.Notice) {
+        // The heart rate itself stays out of the log
+        Log.i(TAG, "Heart rate ${if (notice.high) "above" else "below"} its limit for ${notice.minutes} min")
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL, "Heart alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A heart rate that stays above or below the limits you set"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 200, 300, 200, 300)
+            }
+        )
+        val text = if (notice.high) {
+            "Above ${notice.limit} for ${notice.minutes} minutes while you weren't moving much. About ${notice.average} on average."
+        } else {
+            "Below ${notice.limit} for ${notice.minutes} minutes. About ${notice.average} on average."
+        }
+        val open = PendingIntent.getActivity(
+            this, if (notice.high) 1 else 2, Intent(this, WorkoutActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        manager.notify(
+            ALERT_TAG, if (notice.high) 1 else 2,
+            NotificationCompat.Builder(this, ALERT_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notif_health)
+                .setContentTitle(if (notice.high) "High heart rate" else "Low heart rate")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setWhen(notice.untilMs)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        )
     }
 
     /**

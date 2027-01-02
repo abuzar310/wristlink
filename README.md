@@ -4,8 +4,11 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
 
 - **Watch app** (`watch/`): iPhone notifications, calls, music controls and a camera remote, over Bluetooth, using the
   services iOS has built in (ANCS and AMS). A workout mode with heart rate zones, an effort score, and sets noted
-  with their exercise and weight, which can follow a plan from the iPhone app set by set. The day's effort counts
-  the workouts and what the heart does outside them. A Today tile with steps, calories, effort and recovery.
+  with their exercise and weight, which can follow a plan from the iPhone app set by set. A set that beats every
+  one before it is said so, a weight to try is suggested when the last time went well, and each exercise can have
+  its own rest. The day's effort counts the workouts and what the heart does outside them. Heart alerts, off until
+  a limit is picked, tell of a heart rate that stays high at rest or low. A Today tile with steps, calories, effort
+  and recovery.
   Settings lists what the watch itself says an app can measure on it. Based on
   [WatchBridge](https://github.com/WasThatRudy/watchbridge).
 - **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and

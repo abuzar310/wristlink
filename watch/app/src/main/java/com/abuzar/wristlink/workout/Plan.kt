@@ -11,7 +11,10 @@ data class PlanItem(
     val reps: Int,
     /** 0 for the body's own weight, or when the plan names none. */
     val kg: Double = 0.0
-)
+) {
+    /** "4 × 10 · 60 kg", or "3 × 15" without a weight. */
+    val text: String get() = "$sets × $reps" + if (kg > 0) " · ${formatKg(kg)} kg" else ""
+}
 
 /** A strength workout written down beforehand in the iPhone app: what to do, and in which order. */
 data class Plan(val name: String, val items: List<PlanItem>) {

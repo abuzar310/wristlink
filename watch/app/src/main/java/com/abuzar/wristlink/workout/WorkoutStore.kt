@@ -3,6 +3,7 @@ package com.abuzar.wristlink.workout
 import android.content.Context
 import android.util.Base64
 import com.abuzar.wristlink.health.HealthDb
+import com.abuzar.wristlink.health.HeartAlert
 import com.abuzar.wristlink.settings.SettingsManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +20,21 @@ class WorkoutStore(context: Context) {
     var stepsGoal: Int by IntPref("steps_goal", 8000)
     var caloriesGoal: Int by IntPref("calories_goal", 2200)
     var lastReps: Int by IntPref("last_reps", 10)
+
+    /** The heart rate to tell of when it stays above or below it at rest, in beats a minute. 0 is off. */
+    var heartHigh: Int by IntPref("heart_high", 0)
+    var heartLow: Int by IntPref("heart_low", 0)
+
+    /** Where the watch for those limits stands. */
+    var heartAlert: HeartAlert
+        get() = HeartAlert.decode(prefs.getString(KEY_HEART_ALERT, null))
+        set(value) = prefs.edit().putString(KEY_HEART_ALERT, value.encode()).apply()
+
+    /** The rest after a set of an exercise, if one was picked for it. */
+    fun restSeconds(exercise: Exercise?): Int? =
+        exercise?.let { prefs.getInt(KEY_REST + it.name, 0) }?.takeIf { it > 0 }
+
+    fun setRestSeconds(exercise: Exercise, seconds: Int) = prefs.edit().putInt(KEY_REST + exercise.name, seconds).apply()
 
     /** The exercises of the latest sets, newest first, so the next set starts where the last one was. */
     fun recentExercises(): List<Exercise> =
@@ -217,6 +233,8 @@ class WorkoutStore(context: Context) {
         const val KEY_PLANS = "plans"
         const val KEY_ACTIVE_PLAN = "active_plan"
         const val KEY_KG = "kg_"
+        const val KEY_REST = "rest_"
+        const val KEY_HEART_ALERT = "heart_alert"
         const val RECENT = 4
         const val STALE_DRAFT_MS = 12L * 60 * 60 * 1000
 
