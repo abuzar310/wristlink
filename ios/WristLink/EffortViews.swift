@@ -154,7 +154,7 @@ struct EffortView: View {
                     .chartYScale(domain: 0...Effort.max)
                     .chartYAxis { AxisMarks(values: [0, 7, 14, 21]) }
                     .chartXAxis {
-                        AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+                        AxisMarks(values: monthTicks(until: today)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
                     }
                     .frame(height: 240)
                     .overlay {
@@ -235,7 +235,7 @@ struct CaloriesView: View {
                     }
                     .chartXScale(domain: from...end)
                     .chartXAxis {
-                        AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+                        AxisMarks(values: monthTicks(until: today)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
                     }
                     .frame(height: 240)
                     .overlay {

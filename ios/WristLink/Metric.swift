@@ -71,6 +71,12 @@ extension Reading.Kind: Identifiable {
     }
 }
 
+/// Where a chart of the last thirty days has its dates: a week apart, and the last one far enough
+/// from the right edge for its label to fit.
+func monthTicks(until today: Date, calendar: Calendar = .current) -> [Date] {
+    [27, 20, 13, 6].compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+}
+
 /// "7 hr 12 min" with small units, or "3,160 steps".
 struct MetricText: View {
     let metric: Metric
@@ -226,7 +232,7 @@ struct MetricView: View {
             switch span {
             case .day: AxisMarks(values: .stride(by: .hour, count: 6)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) }
             case .week: AxisMarks(values: .stride(by: .day)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) }
-            case .month: AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+            case .month: AxisMarks(values: monthTicks(until: Calendar.current.startOfDay(for: .now))) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
             }
         }
         .frame(height: 240)
