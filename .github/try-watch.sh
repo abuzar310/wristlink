@@ -85,6 +85,8 @@ tap_text "Heart alerts"; shot 09-heart-alerts
 tap_text "High, at rest, higher"; sleep 1
 adb shell input swipe 220 170 220 350 200; shot 09-heart-alerts-on 2
 on_screen 'text="100"'
+# Back to the menu, then out of it: the next look at the menu has to start from its top
+adb shell input keyevent BACK; sleep 2
 adb shell input keyevent BACK; sleep 2
 # A real workout, with the virtual watch's made-up heart rate
 adb shell am start -n $APP/.ui.WorkoutActivity; shot 11-workout-menu
