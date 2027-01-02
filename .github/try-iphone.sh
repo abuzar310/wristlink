@@ -48,6 +48,7 @@ open_with 11-workouts-sample 8 -demo 1 -screen workouts
 open_with 12-workout-sample 8 -demo 1 -screen workout
 open_with 14-strength-sample 8 -demo 1 -screen strength
 open_with 15-calories-sample 8 -demo 1 -screen calories
+open_with 24-effort-sample 8 -demo 1 -screen effort
 # The coach without a key, then with a made-up answer: the simulator has no key, and nothing is sent
 open_with 16-coach-sample 8 -demo 1 -screen coach
 open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer

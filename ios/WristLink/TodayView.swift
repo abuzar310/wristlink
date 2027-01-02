@@ -11,7 +11,7 @@ struct TodayView: View {
     @AppStorage("goalDistance") private var goalDistance = 5.0
     @AppStorage("goalSleep") private var goalSleep = 8.0
 
-    private enum Page: Hashable { case recovery, calories }
+    private enum Page: Hashable { case recovery, effort, calories }
     @State private var path = NavigationPath()
 
     init(openWatch: @escaping () -> Void) {
@@ -20,6 +20,7 @@ struct TodayView: View {
         if Demo.screen == "heart" { _path = State(initialValue: NavigationPath([Metric.heartRate])) }
         if Demo.screen == "sleep" { _path = State(initialValue: NavigationPath([Metric.sleep])) }
         if Demo.screen == "recovery" { _path = State(initialValue: NavigationPath([Page.recovery])) }
+        if Demo.screen == "effort" { _path = State(initialValue: NavigationPath([Page.effort])) }
         if Demo.screen == "calories" { _path = State(initialValue: NavigationPath([Page.calories])) }
         #endif
     }
@@ -39,7 +40,9 @@ struct TodayView: View {
                         if let recovery {
                             NavigationLink(value: Page.recovery) { RecoveryCard(recovery: recovery) }
                         }
-                        EffortCard(effort: today.effort, recovery: recovery?.score)
+                        NavigationLink(value: Page.effort) {
+                            EffortCard(effort: today.effort, recovery: recovery?.score, wholeDay: today.wholeDay)
+                        }
                         goals(today)
                         NavigationLink(value: Metric.heartRate) { HeartCard(today: today) }
                         HStack(spacing: 14) {
@@ -61,6 +64,7 @@ struct TodayView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .recovery: RecoveryView()
+                case .effort: EffortView()
                 case .calories: CaloriesView()
                 }
             }
@@ -151,8 +155,9 @@ struct Today {
     let day: DateInterval
     let heart: [Reading]
     let steps, distance, floors, sleep: Double
-    /// From today's workouts, 0 to 21.
-    let effort: Double
+    /// From today's workouts, and from the rest of the day if the watch app counts that.
+    let effort: DayEffort
+    let wholeDay: Bool
     /// As the watch counts them, or nil before it has sent any today.
     let calories: Double?
 
@@ -166,7 +171,8 @@ struct Today {
         steps = sum(.steps)
         distance = sum(.distance)
         floors = sum(.floors)
-        effort = Effort.ofDay(start, workouts: store.workouts())
+        effort = DayEffort(day: start, store: store, workouts: store.workouts())
+        wholeDay = store.countsWholeDays
         calories = store.dayTotal(.calories, on: start)
         // Last night's: it may start the evening before
         sleep = store.readings(.sleep, in: DateInterval(start: start.addingTimeInterval(-12 * 3600), end: day.end))

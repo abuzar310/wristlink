@@ -110,8 +110,9 @@ enum Coach {
         Answer their question from the summary of their own readings that comes with it.
 
         The readings are the watch's estimates. The recovery percentage and the effort score from 0 to 21 \
-        are WristLink's own rough measures from heart rate and sleep, not medical ones, and the effort \
-        counts workouts only. Calories include what the body burns at rest.
+        are WristLink's own rough measures from heart rate and sleep, not medical ones. A day's effort \
+        counts its workouts only, unless the summary says it counts the rest of the day too. Calories \
+        include what the body burns at rest.
 
         Be specific: use their numbers, say what to do today, and give sets, reps, weights or minutes when \
         you suggest training. If the readings are too few to say much, say so plainly and answer with what \
@@ -207,6 +208,13 @@ enum Coach {
         let today = calendar.startOfDay(for: now)
         let days = Recovery.history(days: 7, store: store, now: now, calendar: calendar)
         let workouts = store.workouts()
+        let wholeDay = store.countsWholeDays
+        /// "9.4", and "9.4 (62% from workouts)" for a day that has both parts
+        func effort(_ day: Date) -> String {
+            let made = DayEffort(day: day, store: store, workouts: workouts, calendar: calendar)
+            guard made.workouts > 0, made.other != nil else { return number(made.score, 1) }
+            return "\(number(made.score, 1)) (\(number(made.workoutShare * 100))% from workouts)"
+        }
         var lines = ["Now: \(now.formatted(dayName)), \(now.formatted(clock))."]
 
         if let last = days.last {
@@ -216,12 +224,15 @@ enum Coach {
                 if let usual = last.usual { about += " against a usual \(number(usual))" }
                 if let asleep = last.hoursAsleep { about += ", slept \(hours(asleep))" }
                 lines.append(about + ".")
-                lines.append("Effort target today: \(EffortTarget(recovery: score).text.lowercased()), on the scale of 21.")
+                lines.append("Effort target today: \(EffortTarget(recovery: score, wholeDay: wholeDay).text.lowercased()), on the scale of 21.")
             } else {
                 lines.append("Recovery today: no score yet. It needs a few nights with the watch on.")
             }
         }
-        lines.append("Effort so far today: \(number(Effort.ofDay(today, workouts: workouts, calendar: calendar), 1)).")
+        lines.append("Effort so far today: \(effort(today)).")
+        if wholeDay {
+            lines.append("A day's effort counts its workouts and what the heart did outside them. Where two numbers are given, the second is the share from workouts.")
+        }
         lines.append("Daily goals: \(number(goals.steps)) steps, \(number(goals.kilometres, 1)) km, \(number(goals.sleepHours, 1)) h of sleep.")
 
         lines.append("")
@@ -230,14 +241,13 @@ enum Coach {
             let span = DateInterval(start: day.day, duration: 24 * 3600)
             let steps = store.total(.steps, in: span)
             let calories = store.dayTotal(.calories, on: day.day, calendar: calendar)
-            let effort = Effort.ofDay(day.day, workouts: workouts, calendar: calendar)
             lines.append([
                 day.day.formatted(dayName),
                 steps > 0 ? "\(number(steps)) steps" : "– steps",
                 day.hoursAsleep.map { "slept \(hours($0))" } ?? "sleep –",
                 day.resting.map { "resting \(number($0)) bpm" } ?? "resting –",
                 day.score.map { "recovery \($0)%" } ?? "recovery –",
-                "effort \(number(effort, 1))",
+                "effort \(effort(day.day))",
                 calories.map { "\(number($0)) kcal" } ?? "– kcal",
             ].joined(separator: ", ") + (calendar.isDate(day.day, inSameDayAs: now) ? " (today, not over)" : ""))
         }

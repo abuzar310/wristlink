@@ -148,7 +148,7 @@ private struct WeekCard: View {
                 tile("Time", duration(sum(week, \.seconds)), duration(sum(last, \.seconds)))
                 tile("Calories", kcal(week), kcal(last))
             }
-            Text("Effort each day, 0 to 21").font(.footnote).foregroundStyle(.secondary)
+            Text("Effort of each day's workouts, 0 to 21").font(.footnote).foregroundStyle(.secondary)
             Chart(bars) { day in
                 BarMark(x: .value("Day", day.start, unit: .day), y: .value("Effort", day.effort), width: .ratio(0.6))
                     .foregroundStyle(workoutColor.gradient)

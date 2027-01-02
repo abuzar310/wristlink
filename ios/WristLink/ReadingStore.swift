@@ -156,6 +156,14 @@ final class ReadingStore: @unchecked Sendable {
         return dayTotals(kind, in: DateInterval(start: start.addingTimeInterval(-3 * 3600), duration: 24 * 3600)).last?.value
     }
 
+    /// The watch app counts the heart's work outside workouts towards a day's effort: it has sent such
+    /// a total at least once. From then on a day without one had none.
+    var countsWholeDays: Bool {
+        queue.sync {
+            !rows("SELECT 1 FROM day_total WHERE kind = ? LIMIT 1", [.int(Int64(DayTotal.Kind.load.rawValue))]) { _ in true }.isEmpty
+        }
+    }
+
     /// What Shortcuts hasn't had yet, in finished periods only: ten-minute averages for heart rate,
     /// hourly totals for the rest. Each reading is handed over once.
     func takeForShortcuts(_ kind: Reading.Kind, now: Date = .now, limit: Int = 100) -> [Reading] {

@@ -9,7 +9,7 @@ enum LinkProtocol {
 
     /// The highest record type this app knows. The watch keeps newer ones until an app asks that does,
     /// so a new type needs a number above every one used so far, not one of those left out in between.
-    static let highestType = DayTotal.Kind.calories.rawValue
+    static let highestType = DayTotal.Kind.load.rawValue
 
     static func pull(maxFrame: Int) -> Data {
         let size = UInt16(clamping: min(maxFrame, 512))
@@ -99,6 +99,10 @@ struct DayTotal: Equatable {
     enum Kind: UInt8 {
         /// As the watch counts them, which includes what the body burns at rest. Not for Apple Health.
         case calories = 51
+        /// What the heart did outside workouts, as a load like a workout's (DayLoad in the watch app).
+        /// With the loads of the day's workouts it makes the day's effort. A watch app from before
+        /// this never sends it, and a day the heart rate stayed low all through has none.
+        case load = 52
     }
 
     var kind: Kind

@@ -48,6 +48,10 @@ enum Demo {
             // Today's is still growing
             let sofar = max(250, whole * Double(now - midnight) / Double(24 * 60 * minute))
             totals.append(DayTotal(kind: .calories, dayMs: start, atMs: day == 0 ? now : start + 24 * 60 * minute, value: day == 0 ? sofar : whole))
+            // What the heart did outside workouts: more on some days than on others
+            let moved = Double(38 + day * 29 % 64)
+            totals.append(DayTotal(kind: .load, dayMs: start, atMs: day == 0 ? now : start + 24 * 60 * minute,
+                                   value: day == 0 ? max(12, moved * Double(now - midnight) / Double(24 * 60 * minute)) : moved))
         }
         let parts = days > 0 ? [] : workouts(midnight: midnight).filter { $0.endMs < now }
         // During a workout the heart rate goes with what the workout says

@@ -35,8 +35,8 @@ struct Checks {
         check(a.add(bytes(end)) == .damaged, "an end without its records is noticed")
         check(a.add(bytes("1208")) == .empty, "nothing waiting")
         check(a.add(bytes("1308")) == .hint, "new readings waiting")
-        check(LinkProtocol.pull(maxFrame: 182) == Data([1, 182, 0, 51]), "pull")
-        check(LinkProtocol.pull(maxFrame: 9000) == Data([1, 0, 2, 51]), "pull is capped at 512")
+        check(LinkProtocol.pull(maxFrame: 182) == Data([1, 182, 0, 52]), "pull")
+        check(LinkProtocol.pull(maxFrame: 9000) == Data([1, 0, 2, 52]), "pull is capped at 512")
         check(LinkProtocol.ack(batch: 7, count: 258) == Data([2, 7, 2, 1]), "ack")
 
         check(LinkProtocol.score(percent: 74, day: 20_454) == Data([3, 74, 0xE6, 0x4F, 0, 0]), "score")
@@ -166,6 +166,27 @@ struct Checks {
         check(store.dayTotal(.calories, on: noon.day.addingTimeInterval(86_400), calendar: calendar) == nil, "the next day has none yet")
         let month = DateInterval(start: noon.day.addingTimeInterval(-86_400), duration: 3 * 86_400)
         check(store.dayTotals(.calories, in: month) == [evening], "one total a day")
+
+        // What the heart did outside workouts comes the same way, as the highest type there is
+        var b = FrameAssembler()
+        _ = b.add(bytes("100534009467679b010000004668699b0100000000ac42"))
+        let moved = DayTotal(kind: .load, dayMs: 1_766_966_400_000, atMs: 1_767_000_000_000, value: 86)
+        check(b.add(bytes("110501006f0272a1")) == .batch(id: 5, count: 1, readings: [], parts: [], totals: [moved]), "a day's effort outside workouts decodes")
+        check(LinkProtocol.highestType == 52 && DayTotal.Kind.load.rawValue == 52, "and the app tells the watch it knows it")
+        check(!store.countsWholeDays, "a watch app that never sent one counts workouts only")
+        try store.add([], totals: [moved])
+        check(store.countsWholeDays && store.dayTotal(.load, on: noon.day, calendar: calendar) == 86
+              && store.dayTotal(.calories, on: noon.day, calendar: calendar) == 2210, "it is kept apart from the calories")
+        let gym = noon.dayMs + 7 * 3_600_000
+        try store.add([], parts: [
+            WorkoutPart(field: .kind, startMs: gym, endMs: gym + 3_000_000, value: 1), WorkoutPart(field: .load, startMs: gym, endMs: gym + 3_000_000, value: 118),
+        ])
+        let whole = DayEffort(day: noon.day, store: store, workouts: store.workouts(), calendar: calendar)
+        check(whole == DayEffort(day: noon.day, workouts: 118, other: 86) && abs(whole.score - 12.692) < 0.001 && whole.score == Effort.score(load: 204)
+              && abs(whole.workoutShare - 118.0 / 204) < 1e-9 && whole.workoutPart < Effort.score(load: 118),
+              "a day's effort is of its workouts and the rest of the day together: the loads add up")
+        let before = DayEffort(day: noon.day.addingTimeInterval(-86_400), store: store, workouts: store.workouts(), calendar: calendar)
+        check(before.other == nil && before.score == 0 && before.workoutShare == 0 && before.workoutPart == 0, "a day with nothing has no effort")
     }
 
     /// The same bytes as in the watch app's PlanTest.kt and HealthLinkTest.kt. Change all of them together.
@@ -228,15 +249,22 @@ struct Checks {
         check(Exercise.groups.flatMap(\.exercises) == Exercise.allCases, "every exercise is in one group, in the watch's order")
     }
 
-    /// The same numbers as in EffortTest.kt.
+    /// The same numbers as in EffortTest.kt, for a day that counts whole.
     static func effortTarget() {
-        check(EffortTarget(recovery: 67) == EffortTarget(from: 10, to: 14) && EffortTarget(recovery: 66) == EffortTarget(from: 6, to: 10)
-              && EffortTarget(recovery: 34) == EffortTarget(from: 6, to: 10) && EffortTarget(recovery: 33) == EffortTarget(from: 0, to: 6),
+        func whole(_ recovery: Int) -> EffortTarget { EffortTarget(recovery: recovery, wholeDay: true) }
+        func workouts(_ recovery: Int) -> EffortTarget { EffortTarget(recovery: recovery, wholeDay: false) }
+        check(whole(67) == EffortTarget(from: 13, to: 16) && whole(66) == EffortTarget(from: 10, to: 13)
+              && whole(34) == EffortTarget(from: 10, to: 13) && whole(33) == EffortTarget(from: 0, to: 10),
               "the effort target goes by the recovery")
-        check(EffortTarget(recovery: 90).text == "Aim for effort 10 to 14" && EffortTarget(recovery: 10).text == "Keep effort under 6", "the target in words")
-        let hard = EffortTarget(recovery: 90), easy = EffortTarget(recovery: 10)
-        check(hard.verdict(3) == "Aim for effort 10 to 14 today." && hard.verdict(10) == "Target reached." && hard.verdict(14) == "That's plenty for today."
-              && easy.verdict(2) == "Keep effort under 6 today." && easy.verdict(6) == "That's enough for today.", "how the day stands against it")
+        check(workouts(67) == EffortTarget(from: 10, to: 14) && workouts(66) == EffortTarget(from: 6, to: 10)
+              && workouts(34) == EffortTarget(from: 6, to: 10) && workouts(33) == EffortTarget(from: 0, to: 6),
+              "a watch app that counts workouts only is asked for less")
+        // What was asked of the workouts alone, with an hour in the lowest zone added for the rest of the day
+        check([6.0, 10, 14].map { (Effort.score(load: -220 * log(1 - $0 / Effort.max) + 60)).rounded() } == [10, 13, 16], "the one is the other with an ordinary day added")
+        check(whole(90).text == "Aim for effort 13 to 16" && whole(10).text == "Keep effort under 10", "the target in words")
+        let hard = whole(90), easy = whole(10)
+        check(hard.verdict(3) == "Aim for effort 13 to 16 today." && hard.verdict(13) == "Target reached." && hard.verdict(16) == "That's plenty for today."
+              && easy.verdict(2) == "Keep effort under 10 today." && easy.verdict(10) == "That's enough for today.", "how the day stands against it")
     }
 
     /// What goes to Anthropic for the coach, and how its answers are read. No key and no network here:
@@ -343,6 +371,13 @@ struct Checks {
         // To read in the build's log: this is the kind of text a question goes out with
         print("--- a summary as the coach sends it ---\n\(summary)\n---")
         check(!Coach.summary(store: ReadingStore(), now: now, calendar: calendar).contains("Best sets"), "with no readings it still says what there is")
+        check(!summary.contains("from workouts") && !summary.contains("outside them"), "a day that counts workouts only is told plainly")
+        // Once the watch counts the rest of the day too, the summary says so and how the day divides
+        try store.add([], totals: [DayTotal(kind: .load, dayMs: ms(today), atMs: ms(now), value: 60)])
+        let whole = Coach.summary(store: store, goals: Coach.Goals(steps: 9000, kilometres: 5, sleepHours: 8), now: now, calendar: calendar)
+        check(whole.contains("Effort so far today: 9.9 (57% from workouts).") && whole.contains("effort 9.9 (57% from workouts)")
+              && whole.contains("A day's effort counts its workouts and what the heart did outside them."), "a day that counts whole says so")
+        check(Coach.system.contains("unless the summary says it counts the rest of the day too"), "and the coach is told to go by that")
     }
 
     /// The app's own folder has a space in its name too.

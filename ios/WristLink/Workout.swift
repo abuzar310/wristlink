@@ -159,16 +159,42 @@ enum Effort {
     static let zoneNames = ["Warm up", "Fat burn", "Cardio", "Hard", "Peak"]
 
     static func score(load: Double) -> Double { max * (1 - exp(-load / 220)) }
-
-    /// The effort of all the workouts that started on a day: the loads add up, not the scores.
-    static func ofDay(_ day: Date, workouts: [Workout], calendar: Calendar = .current) -> Double {
-        score(load: workouts.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.load })
-    }
 }
 
-/// How much effort suits a day, all its workouts together. With a low recovery there is nothing to
-/// reach, only a top to stay under. A rule of thumb of our own, with the same numbers as Effort.target
-/// in the watch app. Only workouts count towards it, so it is lower than a whole day's strain on a WHOOP.
+/// A day's effort and what it is made of: the workouts that started on the day, and what the heart did
+/// outside them, which the watch counts (DayLoad in its app) and sends as a day's total. The loads add
+/// up, not the scores.
+struct DayEffort: Equatable, Identifiable {
+    let day: Date
+    let workouts: Double
+    /// Nil for a day the watch sent none: its app was older, or the heart rate never got high enough.
+    let other: Double?
+
+    init(day: Date, workouts: Double, other: Double? = nil) {
+        self.day = day
+        self.workouts = workouts
+        self.other = other
+    }
+
+    init(day: Date, store: ReadingStore, workouts: [Workout], calendar: Calendar = .current) {
+        self.init(
+            day: day,
+            workouts: workouts.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.load },
+            other: store.dayTotal(.load, on: day, calendar: calendar))
+    }
+
+    var id: Date { day }
+    var load: Double { workouts + (other ?? 0) }
+    var score: Double { Effort.score(load: load) }
+    /// How much of the effort the workouts were, 0 to 1.
+    var workoutShare: Double { load > 0 ? workouts / load : 0 }
+    /// The part of the score to draw as the workouts'. Smaller than the workouts' own effort would be:
+    /// the scale gets harder to climb, so the parts of a day don't add up to more than the day.
+    var workoutPart: Double { score * workoutShare }
+}
+
+/// How much effort suits a day. With a low recovery there is nothing to reach, only a top to stay
+/// under. A rule of thumb of our own, with the same numbers as Effort.target in the watch app.
 struct EffortTarget: Equatable {
     let from, to: Double
 
@@ -177,11 +203,17 @@ struct EffortTarget: Equatable {
         self.to = to
     }
 
-    init(recovery: Int) {
-        switch recovery {
-        case 67...: self.init(from: 10, to: 14)
-        case 34...: self.init(from: 6, to: 10)
-        default: self.init(from: 0, to: 6)
+    /// For a day that counts whole, it is what used to be asked of the workouts alone with an ordinary
+    /// day's moving about added, taken as an hour in the lowest zone. A watch app from before that
+    /// counts only workouts, and is asked for less.
+    init(recovery: Int, wholeDay: Bool) {
+        switch (recovery, wholeDay) {
+        case (67..., true): self.init(from: 13, to: 16)
+        case (34..., true): self.init(from: 10, to: 13)
+        case (_, true): self.init(from: 0, to: 10)
+        case (67..., false): self.init(from: 10, to: 14)
+        case (34..., false): self.init(from: 6, to: 10)
+        case (_, false): self.init(from: 0, to: 6)
         }
     }
 
