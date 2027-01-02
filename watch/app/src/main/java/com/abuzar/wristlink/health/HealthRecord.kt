@@ -53,8 +53,15 @@ data class HealthRecord(
          */
         const val TYPE_DAY_CALORIES: Byte = 51
 
+        /**
+         * What the heart did outside workouts so far on the day that starts at the record's start, as a
+         * load (DayLoad in the workout package). The iPhone app adds the loads of the day's workouts to
+         * it for the day's effort. Held and replaced like the day's calories. A day without any has none.
+         */
+        const val TYPE_DAY_LOAD: Byte = 52
+
         /** The highest type in use. A new one needs a higher number; see [HealthLinkProtocol]. */
-        const val HIGHEST_TYPE: Byte = TYPE_DAY_CALORIES
+        const val HIGHEST_TYPE: Byte = TYPE_DAY_LOAD
 
         private const val HEART_RATE_BUCKET_MS = 60_000L
         private const val AMOUNT_BUCKET_MS = 5 * 60_000L

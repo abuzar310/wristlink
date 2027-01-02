@@ -15,9 +15,12 @@ import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
 import com.abuzar.wristlink.tile.TodayTileService
+import com.abuzar.wristlink.workout.DayLoad
+import com.abuzar.wristlink.workout.Effort
 import com.abuzar.wristlink.workout.WorkoutStore
 import kotlinx.coroutines.guava.await
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -97,6 +100,9 @@ class HealthListenerService : PassiveListenerService() {
          * on both. So a day's last total can be a quarter of an hour short of midnight.
          */
         private const val CALORIES_EVERY_MS = 15 * 60_000L
+
+        /** Wear OS may hand over two batches at once. */
+        private val EFFORT_LOCK = Any()
     }
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
@@ -110,17 +116,50 @@ class HealthListenerService : PassiveListenerService() {
             p.value.toDouble()
         )
 
+        val heartRates = dataPoints.getData(DataType.HEART_RATE_BPM).map { DayLoad.Reading(it.getTimeInstant(boot).toEpochMilli(), it.value) }
         val records = buildList {
             dataPoints.getData(DataType.STEPS).forEach { add(interval(HealthRecord.TYPE_STEPS, it)) }
             dataPoints.getData(DataType.DISTANCE).forEach { add(interval(HealthRecord.TYPE_DISTANCE, it)) }
             dataPoints.getData(DataType.FLOORS).forEach { add(interval(HealthRecord.TYPE_FLOORS, it)) }
-            dataPoints.getData(DataType.HEART_RATE_BPM).forEach { p ->
-                val at = p.getTimeInstant(boot).toEpochMilli()
-                add(HealthRecord(HealthRecord.TYPE_HEART_RATE, at, at, p.value))
-            }
+            heartRates.forEach { add(HealthRecord(HealthRecord.TYPE_HEART_RATE, it.atMs, it.atMs, it.rate)) }
         }
         save(HealthRecord.compact(records))
         saveToday(boot, dataPoints)
+        runCatching { countEffort(heartRates) }.onFailure { Log.e(TAG, "Couldn't count the day's effort", it) }
+    }
+
+    /**
+     * What the heart does outside workouts counts towards the day's effort ([DayLoad]). The sum goes
+     * in line for the iPhone like the day's calories: today's as often as those at most, an earlier
+     * day's whenever late readings change it, which is rare.
+     */
+    private fun countEffort(heartRates: List<DayLoad.Reading>) {
+        if (heartRates.isEmpty()) return
+        val store = WorkoutStore(this)
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+        synchronized(EFFORT_LOCK) {
+            val before = store.dayLoad
+            // The minute still open from the batch before may be the first to be counted
+            val busy = store.busy(minOf(heartRates.minOf { it.atMs }, before.minute * DayLoad.MINUTE_MS) - DayLoad.MINUTE_MS)
+            val after = before.add(heartRates, Effort.maxHeartRate(store.age), zone, busy)
+            if (after == before) return
+            store.dayLoad = after
+
+            val sent = store.dayLoadSent()
+            val due = now - store.dayLoadSentAt() !in 0L until CALORIES_EVERY_MS
+            val going = after.loads.filter { (day, load) -> sent[day] != load && (day != today || due) }
+            if (going.isNotEmpty()) {
+                for ((day, load) in going) {
+                    val start = LocalDate.ofEpochDay(day).atStartOfDay(zone).toInstant().toEpochMilli()
+                    HealthDb.get(this).setDayTotal(HealthRecord.TYPE_DAY_LOAD, start, maxOf(now, start), load)
+                }
+                store.noteDayLoadSent((sent + going).filterKeys { it in after.loads }, now)
+                Log.i(TAG, "Effort outside workouts in line for the iPhone, for ${going.size} day(s)")
+            }
+            if (after.of(today) != before.of(today)) TodayTileService.requestUpdate(this)
+        }
     }
 
     private fun saveToday(boot: Instant, dataPoints: DataPointContainer) {

@@ -58,7 +58,8 @@ class HealthDb private constructor(context: Context) :
             }
             // A phone that stays away for weeks must not fill the watch up. Workouts are few, and stay.
             db.delete(
-                "reading", "stop < ? AND (type < ${HealthRecord.TYPE_WORKOUT} OR type = ${HealthRecord.TYPE_DAY_CALORIES})",
+                "reading",
+                "stop < ? AND (type < ${HealthRecord.TYPE_WORKOUT} OR type IN (${HealthRecord.TYPE_DAY_CALORIES}, ${HealthRecord.TYPE_DAY_LOAD}))",
                 arrayOf((System.currentTimeMillis() - KEEP_MS).toString())
             )
             db.setTransactionSuccessful()

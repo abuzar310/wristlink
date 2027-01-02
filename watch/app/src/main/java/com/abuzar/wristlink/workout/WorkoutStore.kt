@@ -76,12 +76,38 @@ class WorkoutStore(context: Context) {
         return (0 until saved.length()).mapNotNull { i -> runCatching { decode(saved.getJSONObject(i)) }.getOrNull() }
     }
 
-    /** The load of the workouts that started today, which is what the day's effort comes from. */
+    /**
+     * Today's load so far, which is what the day's effort comes from: the workouts that started today,
+     * and what the heart did outside workouts.
+     */
     fun loadToday(): Double {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        return workouts().filter { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() == today }.sumOf { it.load }
+        return workouts().filter { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() == today }.sumOf { it.load } +
+            dayLoad.of(today.toEpochDay())
     }
+
+    /** What the heart did outside workouts, as far as it's counted. */
+    var dayLoad: DayLoad
+        get() = DayLoad.decode(prefs.getString(KEY_DAY_LOAD, null))
+        set(value) = prefs.edit().putString(KEY_DAY_LOAD, value.encode()).apply()
+
+    /** The sums of [dayLoad] that are in line for the iPhone or went there, by day, and when the last was put in line. */
+    fun dayLoadSent(): Map<Long, Double> = DayLoad.decodeLoads(prefs.getString(KEY_DAY_LOAD_SENT, null))
+
+    fun dayLoadSentAt(): Long = prefs.getLong(KEY_DAY_LOAD_SENT_AT, 0)
+
+    fun noteDayLoadSent(loads: Map<Long, Double>, atMs: Long) =
+        prefs.edit().putString(KEY_DAY_LOAD_SENT, DayLoad.encodeLoads(loads)).putLong(KEY_DAY_LOAD_SENT_AT, atMs).apply()
+
+    /**
+     * The stretches that workouts cover, since [sinceMs]. One in progress has no end yet. Their minutes
+     * count in the workout, not in [dayLoad].
+     */
+    fun busy(sinceMs: Long): List<LongRange> =
+        workouts().filter { it.endMs >= sinceMs }.map { it.startMs..it.endMs } +
+            // A draft left over from long ago must not swallow every day after it
+            listOfNotNull(draft?.takeIf { System.currentTimeMillis() - it.startMs < STALE_DRAFT_MS }?.let { it.startMs..Long.MAX_VALUE })
 
     fun add(workout: Workout) = save(KEY_WORKOUTS, (listOf(workout) + workouts()).take(KEEP))
 
@@ -184,11 +210,15 @@ class WorkoutStore(context: Context) {
         const val KEY_DAY = "day"
         const val KEY_STEPS = "steps"
         const val KEY_CALORIES = "calories"
+        const val KEY_DAY_LOAD = "day_load"
+        const val KEY_DAY_LOAD_SENT = "day_load_sent"
+        const val KEY_DAY_LOAD_SENT_AT = "day_load_sent_at"
         const val KEY_RECENT = "recent_exercises"
         const val KEY_PLANS = "plans"
         const val KEY_ACTIVE_PLAN = "active_plan"
         const val KEY_KG = "kg_"
         const val RECENT = 4
+        const val STALE_DRAFT_MS = 12L * 60 * 60 * 1000
 
         /** An empty barbell. */
         const val DEFAULT_KG = 20f

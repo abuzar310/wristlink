@@ -57,7 +57,7 @@ data class WorkoutState(
     val sets: List<WorkoutSet> = emptyList(),
     /** What the workout follows, if it was started from a plan. */
     val plan: Plan? = null,
-    /** The load of today's earlier workouts: the target is for the whole day. */
+    /** Today's load before this workout, from earlier ones and the rest of the day: the target is for the whole day. */
     val loadBefore: Double = 0.0,
     /** From today's recovery, or null while the iPhone app hasn't sent one. */
     val target: Effort.Target? = null,

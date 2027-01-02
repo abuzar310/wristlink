@@ -47,6 +47,14 @@ if m:
   done
   echo "::error::\"$1\" isn't on the screen"; return 1
 }
+on_screen() { # Looks further down too
+  for _ in 1 2 3 4 5 6 7 8; do
+    timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    if adb shell cat /sdcard/ui.xml | grep -q "$1"; then return 0; fi
+    adb shell input swipe 220 330 220 170 300; sleep 1
+  done
+  echo "::error::\"$1\" isn't on the screen"; FAILED=1
+}
 adb shell am start -W -n $APP/.MainActivity
 sleep 8
 tap_text "Get Started"
@@ -57,6 +65,10 @@ adb shell input keyevent BACK; sleep 2
 tap_text "Settings"
 shot 04-settings
 adb shell input swipe 220 330 220 100 300; adb shell input swipe 220 330 220 100 300; shot 04-settings-down
+adb shell input keyevent BACK; sleep 2
+# What the watch says it can measure: the app's own screen, asking this virtual watch
+adb shell am start -W -n $APP/.MainActivity -a $APP.CAN >/dev/null; shot 04-this-watch 10
+on_screen "kinds of workout"
 adb shell input keyevent BACK; sleep 2
 for _ in 1 2 3 4 5; do adb shell input swipe 220 170 220 350 200; done; sleep 1
 # Pairing starts the service that holds the Bluetooth link
@@ -104,14 +116,6 @@ adb shell am start -W -n $APP.debug/$APP.demo.DemoActivity -e screen workout-men
 adb shell input swipe 220 330 220 120 1000; shot 10-sample-workout-menu-plans 2
 # A workout that follows a plan, for real: the plans are put where the iPhone app's would be, then the
 # screens are the app's own. Each step has to say where the plan is.
-on_screen() { # Looks further down too
-  for _ in 1 2 3 4; do
-    timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    if adb shell cat /sdcard/ui.xml | grep -q "$1"; then return 0; fi
-    adb shell input swipe 220 330 220 170 300; sleep 1
-  done
-  echo "::error::\"$1\" isn't on the screen"; FAILED=1
-}
 for p in BODY_SENSORS ACTIVITY_RECOGNITION POST_NOTIFICATIONS BODY_SENSORS_BACKGROUND; do
   adb shell pm grant $APP.debug android.permission.$p || echo "not granted: $p"
 done
@@ -133,11 +137,13 @@ tap_text "End workout"; shot 13-plan-summary 7
 adb shell input swipe 220 330 220 120 1000; shot 13-plan-summary-down 2
 on_screen "4 of 13 planned sets done"
 adb logcat -d | grep -A3 "Health recording couldn't be changed" && { echo "::error::Health recording failed"; FAILED=1; }
+adb logcat -d | grep -A6 "Couldn't count the day's effort" && { echo "::error::The day's effort couldn't be counted"; FAILED=1; }
 SERVICES=$(adb shell dumpsys activity services $APP | grep -E 'ServiceRecord|isForeground' || true)
 echo "$SERVICES"
 [[ "$SERVICES" == *isForeground=true* ]] || { echo "::error::The link service isn't running"; FAILED=1; }
 adb logcat -d > shots/log.txt
-grep -E "WorkoutService|HealthRecorder|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
+grep -E "WorkoutService|HealthRecorder|HealthListener|HealthLinkServer|WristLinkService|ConnStateMachine|BleAdvertiser|AndroidRuntime" shots/log.txt | tail -60 || true
+echo "What this virtual watch says it can measure:"; grep WristLinkCan shots/log.txt | sed 's/^.*WristLinkCan: //' | cut -c1-400 | head -150 || true
 if grep -q "FATAL EXCEPTION" shots/log.txt && grep -A3 "FATAL EXCEPTION" shots/log.txt | grep -q $APP; then
   echo "::error::The app crashed"; grep -A30 "FATAL EXCEPTION" shots/log.txt | head -60; exit 1
 fi

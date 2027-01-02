@@ -17,7 +17,7 @@ import java.util.zip.CRC32
  *                                   highest is the highest record type the iPhone app knows; the first
  *                                   versions leave it out and know up to sleep. Newer types wait here,
  *                                   because an app that doesn't know them would confirm and lose them.
- *                                   So a new type needs a number above every one used so far, 51 being
+ *                                   So a new type needs a number above every one used so far, 52 being
  *                                   the highest now: the numbers left out in between can't be used.
  *   0x02 ACK  [batch u8][count u16] stored safely: delete them and send the next batch
  *   0x03 SCORE [percent u8][day i32] the recovery for a day, counted from 1970

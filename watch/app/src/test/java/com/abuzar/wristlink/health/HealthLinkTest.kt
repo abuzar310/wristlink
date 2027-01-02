@@ -92,7 +92,18 @@ class HealthLinkTest {
             listOf("100433009467679b010000004668699b0100000000b944", "1104010016c74316"),
             HealthLinkProtocol.frames(4, listOf(day), 182)!!.map(::hex)
         )
-        assertEquals(HealthRecord.TYPE_DAY_CALORIES, HealthRecord.HIGHEST_TYPE)
+    }
+
+    /** Also in ProtocolChecks.swift. */
+    @Test
+    fun `what the heart did outside workouts is a day's total too, and the highest type`() {
+        val day = HealthRecord(HealthRecord.TYPE_DAY_LOAD, 1_766_966_400_000, 1_767_000_000_000, 86.0)
+        assertEquals(
+            listOf("100534009467679b010000004668699b0100000000ac42", "110501006f0272a1"),
+            HealthLinkProtocol.frames(5, listOf(day), 182)!!.map(::hex)
+        )
+        assertEquals(52, HealthRecord.TYPE_DAY_LOAD.toInt())
+        assertEquals(HealthRecord.TYPE_DAY_LOAD, HealthRecord.HIGHEST_TYPE)
     }
 
     /** The same writes as in ProtocolChecks.swift, which makes them from the same plans. */

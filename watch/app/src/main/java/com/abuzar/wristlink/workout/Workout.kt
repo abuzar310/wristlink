@@ -108,6 +108,7 @@ data class Workout(
 /**
  * How hard the heart worked. A minute counts as much as its zone's number (Edwards' training
  * load), and the total is put on a scale from 0 to 21 that gets harder to climb the higher it is.
+ * A workout has its own, and a day's is of all its workouts and the rest of the day together.
  * An estimate of our own: not WHOOP's formula, and its numbers won't match.
  */
 object Effort {
@@ -132,8 +133,8 @@ object Effort {
     fun score(load: Double): Double = MAX * (1 - exp(-load / HALFWAY))
 
     /**
-     * How much effort suits a day, all its workouts together. With a low recovery there is nothing
-     * to reach, only a top to stay under.
+     * How much effort suits a day: its workouts and what the heart did outside them ([DayLoad]). With
+     * a low recovery there is nothing to reach, only a top to stay under.
      */
     data class Target(val from: Double, val to: Double) {
         val text: String get() = if (from <= 0) "Keep effort under ${to.toInt()}" else "Aim for effort ${from.toInt()} to ${to.toInt()}"
@@ -144,13 +145,14 @@ object Effort {
 
     /**
      * A rule of thumb of our own, with the same limits as the recovery's three colours and the same
-     * numbers as EffortTarget in the iPhone app. Only workouts count towards it, so it is lower than
-     * a whole day's strain on a WHOOP.
+     * numbers as EffortTarget in the iPhone app for a day that counts whole. They are what used to be
+     * asked of the workouts alone (10 to 14, 6 to 10, under 6) with an ordinary day's moving about
+     * added, taken as an hour in the lowest zone.
      */
     fun target(recovery: Int): Target = when {
-        recovery >= 67 -> Target(10.0, 14.0)
-        recovery >= 34 -> Target(6.0, 10.0)
-        else -> Target(0.0, 6.0)
+        recovery >= 67 -> Target(13.0, 16.0)
+        recovery >= 34 -> Target(10.0, 13.0)
+        else -> Target(0.0, 10.0)
     }
 }
 

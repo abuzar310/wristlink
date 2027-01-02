@@ -48,6 +48,14 @@
     <!-- Declare BLE feature -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
+    <!-- Settings, "What this watch measures" names the versions of these, if they are installed -->
+    <queries>
+        <package android:name="com.samsung.android.service.health" />
+        <package android:name="com.samsung.android.wear.shealth" />
+        <package android:name="com.samsung.android.shealthmonitor" />
+        <package android:name="com.google.android.wearable.healthservices" />
+    </queries>
+
     <application
         android:name=".WristLinkApp"
         android:icon="@mipmap/ic_app"

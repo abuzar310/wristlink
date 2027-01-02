@@ -26,6 +26,7 @@ import com.abuzar.wristlink.ble.ConnectionStateMachine
 import com.abuzar.wristlink.health.HealthRecorder
 import com.abuzar.wristlink.service.WristLinkService
 import com.abuzar.wristlink.settings.SettingsManager
+import com.abuzar.wristlink.ui.screens.CapabilitiesScreen
 import com.abuzar.wristlink.ui.screens.HealthScreen
 import com.abuzar.wristlink.ui.screens.HomeScreen
 import com.abuzar.wristlink.ui.screens.NowPlayingScreen
@@ -97,7 +98,13 @@ class MainActivity : ComponentActivity() {
 
         checkPermissions()
 
-        val startRoute = if (localSettings.isOnboardingComplete) "home" else "onboarding"
+        val startRoute = when {
+            !localSettings.isOnboardingComplete -> "onboarding"
+            // "adb shell am start -n com.abuzar.wristlink/.MainActivity -a com.abuzar.wristlink.CAN" opens
+            // what the watch can measure, which also writes it to the log
+            intent?.action == ACTION_CAPABILITIES -> "can"
+            else -> "home"
+        }
 
         setContent {
             WristLinkTheme {
@@ -182,8 +189,9 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("settings") {
                         val settings = WristLinkService.settingsManager ?: localSettings
-                        SettingsScreen(settings = settings)
+                        SettingsScreen(settings = settings, onCapabilities = { navController.navigate("can") })
                     }
+                    composable("can") { CapabilitiesScreen() }
                     composable("health") {
                         HealthScreen(
                             settings = WristLinkService.settingsManager ?: localSettings,
@@ -310,5 +318,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private const val ACTION_CAPABILITIES = "com.abuzar.wristlink.CAN"
     }
 }

@@ -69,7 +69,7 @@ class DemoActivity : ComponentActivity() {
                         sampleWorkout.copy(phase = WorkoutState.Phase.PAUSED, heartRate = null), 1_990_000
                     )
                     "workout-target" -> ActiveWorkoutScreen(
-                        sampleWorkout.copy(load = 150.0, target = Effort.target(74), targetReached = true), 2_934_000
+                        sampleWorkout.copy(load = 172.0, target = Effort.target(74), targetReached = true), 2_934_000
                     )
                     "workout-set" -> SetScreen(5, Exercise.BENCH_PRESS, 10, 62.5, 90)
                     "workout-set-body" -> SetScreen(1, Exercise.ROMANIAN_DEADLIFT, 12, 0.0, 90)
@@ -120,7 +120,8 @@ class DemoActivity : ComponentActivity() {
     )
     private val sampleWorkout = WorkoutState(
         WorkoutState.Phase.ACTIVE, WorkoutKind.STRENGTH, heartRate = 146, calories = 212.0, load = 96.0,
-        sets = sampleSets.take(4), target = Effort.target(74)
+        // The day had 48 minutes in the lowest zone before it
+        sets = sampleSets.take(4), loadBefore = 48.0, target = Effort.target(74)
     )
     private val sampleResult = Workout(
         WorkoutKind.STRENGTH, System.currentTimeMillis() - 3_000_000, System.currentTimeMillis(), 2_885_000, 318.0, 128, 171,

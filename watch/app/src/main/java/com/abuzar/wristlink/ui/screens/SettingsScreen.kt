@@ -10,11 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.abuzar.wristlink.BuildConfig
+import com.abuzar.wristlink.R
 import com.abuzar.wristlink.ancs.AncsConstants
 import com.abuzar.wristlink.call.WatchCalls
 import com.abuzar.wristlink.notification.NotificationIcons
 import com.abuzar.wristlink.settings.SettingsManager
 import com.abuzar.wristlink.ui.components.Footnote
+import com.abuzar.wristlink.ui.components.ListRow
 import com.abuzar.wristlink.ui.components.ScreenTitle
 import com.abuzar.wristlink.ui.components.SectionLabel
 import com.abuzar.wristlink.ui.components.SwitchRow
@@ -22,7 +24,7 @@ import com.abuzar.wristlink.ui.components.WatchList
 import com.abuzar.wristlink.ui.theme.Sys
 
 @Composable
-fun SettingsScreen(settings: SettingsManager) {
+fun SettingsScreen(settings: SettingsManager, onCapabilities: () -> Unit = {}) {
     val vibration by settings.vibrationEnabled.collectAsState()
     val respectDnd by settings.respectDnd.collectAsState()
     val showPreExisting by settings.showPreExisting.collectAsState()
@@ -94,6 +96,12 @@ fun SettingsScreen(settings: SettingsManager) {
         item { SwitchRow("iPhone name and battery", showPhoneInfo, { settings.setShowPhoneInfo(it) }) }
 
         item { SectionLabel("About") }
+        item {
+            ListRow(
+                "What this watch measures", "As the watch itself says", icon = R.drawable.ic_notif_health, tint = Sys.Teal,
+                onClick = onCapabilities
+            )
+        }
         item {
             Footnote(
                 "WristLink ${BuildConfig.VERSION_NAME}. Based on WatchBridge and other open-source projects (MIT licence)."

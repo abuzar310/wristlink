@@ -3,6 +3,8 @@ package com.abuzar.wristlink.workout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 class EffortTest {
 
@@ -21,17 +23,24 @@ class EffortTest {
         assertTrue(Effort.score(5000.0) <= Effort.MAX)
     }
 
-    /** The same numbers as in the iPhone app's checks. */
+    /** The same numbers as in the iPhone app's checks, for a day that counts whole. */
     @Test
     fun theTargetGoesByTheRecovery() {
-        assertEquals(Effort.Target(10.0, 14.0), Effort.target(67))
-        assertEquals(Effort.Target(6.0, 10.0), Effort.target(66))
-        assertEquals(Effort.Target(6.0, 10.0), Effort.target(34))
-        assertEquals(Effort.Target(0.0, 6.0), Effort.target(33))
-        assertEquals(10.0, Effort.target(90).tellAt, 0.0)
-        assertEquals(6.0, Effort.target(10).tellAt, 0.0)
-        assertEquals("Aim for effort 10 to 14", Effort.target(90).text)
-        assertEquals("Keep effort under 6", Effort.target(10).text)
+        assertEquals(Effort.Target(13.0, 16.0), Effort.target(67))
+        assertEquals(Effort.Target(10.0, 13.0), Effort.target(66))
+        assertEquals(Effort.Target(10.0, 13.0), Effort.target(34))
+        assertEquals(Effort.Target(0.0, 10.0), Effort.target(33))
+        assertEquals(13.0, Effort.target(90).tellAt, 0.0)
+        assertEquals(10.0, Effort.target(10).tellAt, 0.0)
+        assertEquals("Aim for effort 13 to 16", Effort.target(90).text)
+        assertEquals("Keep effort under 10", Effort.target(10).text)
+    }
+
+    /** What was asked of the workouts alone, with an hour in the lowest zone added for the rest of the day. */
+    @Test
+    fun theTargetIsTheOldOneWithAnOrdinaryDayAdded() {
+        fun withDay(effort: Double) = Effort.score(-220 * ln(1 - effort / Effort.MAX) + Effort.load(1, 60 * 60_000))
+        assertEquals(listOf(10, 13, 16), listOf(6.0, 10.0, 14.0).map { withDay(it).roundToInt() })
     }
 
     /** The iPhone app has the same list in the same order (ProtocolChecks.swift). New ones go at the end of both. */
