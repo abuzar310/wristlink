@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Security
+import UIKit
 
 /// The Claude API key, kept in this iPhone's Keychain and nowhere else: not in the app's files or
 /// settings, and not in a backup that is restored to another device.
@@ -30,6 +31,28 @@ enum KeyStore {
 
     static func remove() {
         SecItemDelete(item as CFDictionary)
+    }
+}
+
+/// A little more time from iOS for a request that is on its way when the app is left: about half a
+/// minute, where it would otherwise be cut off at once. A request that is cut off may be billed all
+/// the same, so the screens also say to keep the app open.
+@MainActor
+private final class Hold {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // The time is up: say so, or iOS ends the app instead of putting it to sleep
+            Task { @MainActor [weak self] in self?.end() }
+        }
+    }
+
+    func end() {
+        guard task != .invalid else { return }
+        let ended = task
+        task = .invalid
+        UIApplication.shared.endBackgroundTask(ended)
     }
 }
 
@@ -169,7 +192,11 @@ final class CoachSession {
         guard !question.isEmpty, !busy, let key = KeyStore.read() else { return }
         busy = true
         problem = nil
-        defer { busy = false }
+        let hold = Hold("Asking the coach")
+        defer {
+            busy = false
+            hold.end()
+        }
         do {
             let model = try await currentModel(key: key)
             let (data, response) = try await Self.web.data(for: Coach.askRequest(key: key, model: model, summary: summary, question: question))
@@ -196,7 +223,11 @@ final class CoachSession {
         guard !busy, !writing, let key = KeyStore.read() else { return }
         writing = true
         planProblem = nil
-        defer { writing = false }
+        let hold = Hold("Writing workout plans")
+        defer {
+            writing = false
+            hold.end()
+        }
         do {
             let model = try await currentModel(key: key)
             func fetch() async throws -> Coach.PlanAnswer {
@@ -257,7 +288,7 @@ extension CoachSession {
         said = Said(
             question: "What should I train today?",
             answer: Coach.Answer(
-                text: "Your recovery is 74% and your resting heart rate is a beat under your usual, so today can be a harder day: aim for an effort of 10 to 14.\n\nYou benched 65 kg for 8 yesterday, so leave the chest alone. Do legs and back instead: squats 4 sets of 8 at 75 kg, Romanian deadlifts 3 sets of 10, lat pulldowns 3 sets of 10 at 50 kg, then 15 minutes on the bike in zone 3 to reach the target.\n\nYou slept 6 h 40 min against a goal of 8, so get to bed earlier tonight.",
+                text: "Your recovery is 74% and your resting heart rate is a beat under your usual, so today can be a harder day: aim for an effort of 13 to 16.\n\nYou benched 65 kg for 8 yesterday, so leave the chest alone. Do legs and back instead: squats 4 sets of 8 at 75 kg, Romanian deadlifts 3 sets of 10, lat pulldowns 3 sets of 10 at 50 kg, then 15 minutes on the bike in zone 3 to reach the target.\n\nYou slept 6 h 40 min against a goal of 8, so get to bed earlier tonight.",
                 cutShort: false, inputTokens: 1240, outputTokens: 610),
             model: "Claude (sample)", at: .now.addingTimeInterval(-300))
     }

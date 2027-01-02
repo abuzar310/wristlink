@@ -25,14 +25,6 @@ extension Workout.Kind {
     }
 }
 
-/// "48 min" or "1 hr 12 min".
-func duration(_ seconds: Double) -> String {
-    let minutes = Int((seconds / 60).rounded())
-    if minutes == 0 && seconds > 0 { return "\(Int(seconds)) sec" }
-    if minutes < 60 { return "\(minutes) min" }
-    return minutes % 60 == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(minutes % 60) min"
-}
-
 private let workoutColor = Color.orange
 
 /// The workouts recorded on the watch: the last week against the one before, then all of them.
@@ -46,6 +38,7 @@ struct WorkoutsView: View {
         #if DEBUG
         if Demo.screen == "workout", let first = ReadingStore.shared.workouts().first { _path = State(initialValue: NavigationPath([first])) }
         if Demo.screen == "strength" { _path = State(initialValue: NavigationPath([StrengthPage.lift(Exercise.benchPress.rawValue)])) }
+        if Demo.screen == "workouts-week" { _path = State(initialValue: NavigationPath([WeekPage.report])) }
         if Demo.screen?.hasPrefix("plan-") == true, let first = PlanStore.shared.plans.first {
             _path = State(initialValue: NavigationPath([PlanPage.plan(first.id)]))
         }
@@ -98,6 +91,7 @@ struct WorkoutsView: View {
                 case .plan(let id): PlanView(id: id)
                 }
             }
+            .navigationDestination(for: WeekPage.self) { _ in WeekView() }
             .sheet(isPresented: $askingCoach) { CoachPlanSheet() }
         }
     }
@@ -122,50 +116,33 @@ private struct HealthOffer: View {
     }
 }
 
-/// The last seven days, and the seven before to compare with.
+/// The last seven days, and the seven before to compare with. The week report has more.
 private struct WeekCard: View {
-    private struct Day: Identifiable {
-        let start: Date
-        let effort: Double
-        var id: Date { start }
-    }
-
     let workouts: [Workout]
 
     var body: some View {
         let calendar = Calendar.current
+        let store = ReadingStore.shared
         let today = calendar.startOfDay(for: .now)
         let days = (0..<7).reversed().map { calendar.date(byAdding: .day, value: -$0, to: today)! }
         let before = calendar.date(byAdding: .day, value: -7, to: days[0])!
         let week = workouts.filter { $0.start >= days[0] }
         let last = workouts.filter { $0.start >= before && $0.start < days[0] }
-        let bars = days.map { day in
-            // The loads add up, not the scores: the scale gets harder to climb
-            Day(start: day, effort: Effort.score(load: week.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.load }))
-        }
+        // The same effort as everywhere else: the day's, with the workouts' part of it
+        let bars = days.map { DayEffort(day: $0, store: store, workouts: workouts, calendar: calendar) }
+        let wholeDay = store.countsWholeDays
         Card {
-            CardHeader(title: "Last 7 days", symbol: "chart.bar.fill", color: workoutColor) { EmptyView() }
+            CardHeader(title: "Last 7 days", symbol: "chart.bar.fill", color: workoutColor) {
+                NavigationLink(value: WeekPage.report) { Chevron(text: "Week report") }
+            }
             HStack(alignment: .top) {
                 tile("Workouts", "\(week.count)", "\(last.count)")
                 tile("Time", duration(sum(week, \.seconds)), duration(sum(last, \.seconds)))
                 tile("Calories", kcal(week), kcal(last))
             }
-            Text("Effort of each day's workouts, 0 to 21").font(.footnote).foregroundStyle(.secondary)
-            Chart(bars) { day in
-                BarMark(x: .value("Day", day.start, unit: .day), y: .value("Effort", day.effort), width: .ratio(0.6))
-                    .foregroundStyle(workoutColor.gradient)
-                    .cornerRadius(4)
-                    .annotation(position: .top, spacing: 3) {
-                        if day.effort > 0 {
-                            Text(day.effort, format: .number.precision(.fractionLength(1))).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-            }
-            .chartXScale(domain: days[0]...today.addingTimeInterval(24 * 3600))
-            .chartYScale(domain: 0...Effort.max)
-            .chartYAxis { AxisMarks(values: [0, 7, 14, 21]) }
-            .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) } }
-            .frame(height: 150)
+            Text(wholeDay ? "Effort of each day, 0 to 21" : "Effort of each day's workouts, 0 to 21").font(.footnote).foregroundStyle(.secondary)
+            EffortBars(days: bars, domain: days[0]...today.addingTimeInterval(24 * 3600), legend: wholeDay)
+                .frame(height: wholeDay ? 176 : 150)
         }
     }
 

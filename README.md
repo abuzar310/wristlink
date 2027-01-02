@@ -10,8 +10,10 @@ Connects a Samsung Galaxy Watch (Wear OS) to an iPhone.
   [WatchBridge](https://github.com/WasThatRudy/watchbridge).
 - **iPhone app** (`ios/`): pairs the watch, collects its heart rate, steps, distance, floors, sleep, calories and
   workouts, works out a recovery estimate from the nights and how much effort suits the day, and keeps the best set
-  of every exercise. Workout plans are written here (exercise, sets, reps, weight) and sent to the watch. It copies
-  the readings and the workouts (not the calories) to Apple Health where the app's signature allows it.
+  of every exercise, with the weight to try next. Workout plans are written here (exercise, sets, reps, weight) and
+  sent to the watch. A week report sets each week against the one before: workouts, effort, recovery, sleep, steps,
+  the sets each group of muscles got, and new bests. It copies the readings and the workouts (not the calories) to
+  Apple Health where the app's signature allows it.
 - **Coach** (in the iPhone app, optional): answers questions about the readings with Claude, and writes workout
   plans when asked, on the user's own Claude API key. See [What leaves the iPhone](#what-leaves-the-iphone).
 
@@ -54,7 +56,8 @@ differ and knows when a watch app is too old to take them.
 ## What leaves the iPhone
 
 Nothing, unless the Coach is asked. WristLink has no account and no server: readings go from the watch to the iPhone
-over Bluetooth and stay in the app, and in Apple Health if that is turned on.
+over Bluetooth and stay in the app, and in Apple Health if that is turned on. The week report is worked out on the
+iPhone, and its reminder is a notification the iPhone makes by itself.
 
 The Coach is off until the user pastes in their own Claude API key, which is kept in the iPhone's Keychain only. Each
 question they then ask goes to Anthropic's API with a summary in words: today's recovery, the last seven days, the

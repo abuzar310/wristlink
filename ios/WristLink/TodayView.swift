@@ -11,7 +11,7 @@ struct TodayView: View {
     @AppStorage("goalDistance") private var goalDistance = 5.0
     @AppStorage("goalSleep") private var goalSleep = 8.0
 
-    private enum Page: Hashable { case recovery, effort, calories }
+    private enum Page: Hashable { case recovery, effort, calories, week }
     @State private var path = NavigationPath()
 
     init(openWatch: @escaping () -> Void) {
@@ -22,6 +22,7 @@ struct TodayView: View {
         if Demo.screen == "recovery" { _path = State(initialValue: NavigationPath([Page.recovery])) }
         if Demo.screen == "effort" { _path = State(initialValue: NavigationPath([Page.effort])) }
         if Demo.screen == "calories" { _path = State(initialValue: NavigationPath([Page.calories])) }
+        if Demo.screen == "week" { _path = State(initialValue: NavigationPath([Page.week])) }
         #endif
     }
 
@@ -52,6 +53,7 @@ struct TodayView: View {
                         if let calories = today.calories {
                             NavigationLink(value: Page.calories) { CaloriesCard(calories: calories) }
                         }
+                        NavigationLink(value: Page.week) { WeekReportCard(workouts: today.workouts) }
                     }
                 }
                 .buttonStyle(CardButton())
@@ -66,6 +68,7 @@ struct TodayView: View {
                 case .recovery: RecoveryView()
                 case .effort: EffortView()
                 case .calories: CaloriesView()
+                case .week: WeekView()
                 }
             }
             .toolbar {
@@ -155,6 +158,8 @@ struct Today {
     let day: DateInterval
     let heart: [Reading]
     let steps, distance, floors, sleep: Double
+    /// Every workout there is, newest first.
+    let workouts: [Workout]
     /// From today's workouts, and from the rest of the day if the watch app counts that.
     let effort: DayEffort
     let wholeDay: Bool
@@ -171,7 +176,8 @@ struct Today {
         steps = sum(.steps)
         distance = sum(.distance)
         floors = sum(.floors)
-        effort = DayEffort(day: start, store: store, workouts: store.workouts())
+        workouts = store.workouts()
+        effort = DayEffort(day: start, store: store, workouts: workouts)
         wholeDay = store.countsWholeDays
         calories = store.dayTotal(.calories, on: start)
         // Last night's: it may start the evening before

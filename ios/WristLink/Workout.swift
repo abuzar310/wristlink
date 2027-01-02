@@ -59,8 +59,25 @@ enum Exercise: Int, CaseIterable {
         ("Shoulders", [.shoulderPress, .lateralRaise, .facePull, .shrug]),
         ("Arms", [.bicepsCurl, .hammerCurl, .tricepsPushdown, .skullCrusher]),
         ("Core", [.crunch, .legRaise]),
-        ("Other", [.other]),
+        (otherGroup, [.other]),
     ]
+
+    /// The group for what fits none of the others.
+    static let otherGroup = "Other"
+
+    /// The name of the group an exercise is in. Nil for one this app has no name for yet.
+    static func muscle(_ number: Int) -> String? {
+        guard let exercise = Exercise(rawValue: number) else { return nil }
+        return groups.first { $0.exercises.contains(exercise) }?.name
+    }
+
+    /// What is added when the weight goes up: the big leg and back lifts take a bigger step.
+    static func step(_ number: Int) -> Double {
+        switch Exercise(rawValue: number) {
+        case .squat, .deadlift, .legPress, .romanianDeadlift, .hipThrust: 5
+        default: 2.5
+        }
+    }
 }
 
 /// One set of a strength workout.
@@ -261,6 +278,50 @@ struct Lift: Identifiable {
         guard sessions.count > 1 else { return false }
         let before = sessions.dropLast().map { ($0.best.kg ?? 0, $0.best.reps) }.max { $0 < $1 }!
         return (last.best.kg ?? 0, last.best.reps) > before
+    }
+}
+
+/// What to try for an exercise the next time.
+struct NextSet: Equatable {
+    /// Nil for the body's own weight.
+    let kg: Double?
+    let reps: Int
+    /// More weight than the last time.
+    let heavier: Bool
+
+    /// "62.5 kg × 10", or "13 reps" without a weight.
+    var text: String { WorkoutSet(reps: reps, exercise: nil, kg: kg).text }
+}
+
+/// When to add weight: a rule of thumb known as double progression, and the same one the watch app
+/// uses (Progress in its workout package). Once every set at the heaviest weight of the last time
+/// reached the reps to aim for, the weight goes up a step. Until then it stays, and the reps are what
+/// to work on. Without a weight it is one rep more than the best set.
+enum Progression {
+    /// The reps to aim for where no plan says.
+    static let usualReps = 10
+
+    /// `sets` are the exercise's sets of the last workout it was done in. `goalReps` is what a plan asks for.
+    static func next(exercise: Int, last sets: [WorkoutSet], goalReps: Int? = nil) -> NextSet? {
+        guard let most = sets.map(\.reps).max() else { return nil }
+        let goal = max(goalReps ?? usualReps, 1)
+        guard let top = sets.compactMap(\.kg).max() else {
+            return NextSet(kg: nil, reps: min(most + 1, PlanCode.maxReps), heavier: false)
+        }
+        if sets.filter({ $0.kg == top }).allSatisfy({ $0.reps >= goal }) {
+            return NextSet(kg: min(top + Exercise.step(exercise), PlanCode.maxKg), reps: goal, heavier: true)
+        }
+        return NextSet(kg: top, reps: goal, heavier: false)
+    }
+
+    /// Why, in a sentence.
+    static func reason(_ next: NextSet, last sets: [WorkoutSet]) -> String {
+        guard let kg = next.kg else { return "One rep more than your best set the last time." }
+        if next.heavier {
+            let was = sets.compactMap(\.kg).max() ?? kg
+            return "Every set at \(Strength.kilograms(was)) kg reached \(next.reps) reps the last time, so it is time for more weight."
+        }
+        return "Stay at \(Strength.kilograms(kg)) kg until every set at that weight reaches \(next.reps) reps. Then add weight."
     }
 }
 

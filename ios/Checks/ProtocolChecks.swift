@@ -80,6 +80,8 @@ struct Checks {
         try coach()
         try coachPlans()
         try recovery()
+        progression()
+        try week()
         try file()
 
         let store = ReadingStore()
@@ -145,6 +147,121 @@ struct Checks {
         check(bench.last.volume == 65 * 8 + 60 * 12 && bench.oneRepMax == 60 * (1 + 12.0 / 30), "volume and the one rep estimate")
         check(lifts[1].best.set.reps == 20 && !lifts[1].isNewBest && lifts[1].oneRepMax == nil, "without a weight the reps count")
         check(WorkoutSet(reps: 1, kg: 100).oneRepMax == 100 && WorkoutSet(reps: 30, kg: 50).oneRepMax == 70, "one rep is the weight itself, and many reps count as twelve")
+    }
+
+    /// The same cases as ProgressTest.kt in the watch app. Change both together.
+    static func progression() {
+        func set(_ kg: Double?, _ reps: Int) -> WorkoutSet { WorkoutSet(reps: reps, exercise: 1, kg: kg) }
+        let tens = [set(60, 10), set(60, 10), set(60, 10)]
+        check(Progression.next(exercise: 1, last: tens) == NextSet(kg: 62.5, reps: 10, heavier: true)
+              && Progression.next(exercise: 1, last: tens)?.text == "62.5 kg × 10", "every set reached ten: more weight")
+        check(Progression.next(exercise: 1, last: [set(62.5, 8), set(62.5, 7)]) == NextSet(kg: 62.5, reps: 10, heavier: false),
+              "a set fell short: the weight stays")
+        check(Progression.next(exercise: 1, last: [set(62.5, 8), set(62.5, 7)], goalReps: 8) == NextSet(kg: 62.5, reps: 8, heavier: false)
+              && Progression.next(exercise: 1, last: [set(62.5, 8), set(62.5, 9)], goalReps: 8) == NextSet(kg: 65, reps: 8, heavier: true),
+              "a plan's reps are what to reach")
+        check(Progression.next(exercise: 11, last: [set(80, 5), set(80, 5)], goalReps: 5) == NextSet(kg: 85, reps: 5, heavier: true)
+              && Exercise.step(10) == 5 && Exercise.step(1) == 2.5 && Exercise.step(77) == 2.5, "the big leg and back lifts go up by five")
+        check(Progression.next(exercise: 1, last: [set(60, 12), set(62.5, 10), set(65, 8)]) == NextSet(kg: 65, reps: 10, heavier: false),
+              "only the sets at the heaviest weight count")
+        check(Progression.next(exercise: 4, last: [set(nil, 15), set(nil, 12)]) == NextSet(kg: nil, reps: 16, heavier: false)
+              && Progression.next(exercise: 4, last: [set(nil, 15)])?.text == "16 reps", "without a weight it is one rep more")
+        check(Progression.next(exercise: 1, last: []) == nil, "nothing done, nothing to say")
+        check(Progression.next(exercise: 1, last: [set(500, 10)])?.kg == 500, "no more than the watch can note")
+        check(Progression.reason(NextSet(kg: 62.5, reps: 10, heavier: true), last: tens).contains("60 kg")
+              && Progression.reason(NextSet(kg: 62.5, reps: 10, heavier: false), last: []).contains("62.5 kg"), "and it says why")
+        check(Exercise.muscle(1) == "Chest" && Exercise.muscle(11) == "Legs" && Exercise.muscle(29) == "Other" && Exercise.muscle(77) == nil,
+              "every exercise has its group of muscles")
+    }
+
+    static func week() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.firstWeekday = 2
+        let hour: Int64 = 3_600_000, day: Int64 = 86_400_000
+        // Monday 29 December 2025, midnight
+        let monday: Int64 = 1_766_966_400_000
+        func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
+        func parts(_ start: Int64, minutes: Double, kind: Workout.Kind, load: Double, calories: Double? = nil, sets: [WorkoutSet] = []) -> [WorkoutPart] {
+            let end = start + Int64(minutes * 60_000)
+            var list = [WorkoutPart(field: .kind, startMs: start, endMs: end, value: Double(kind.rawValue)),
+                        WorkoutPart(field: .seconds, startMs: start, endMs: end, value: minutes * 60),
+                        WorkoutPart(field: .load, startMs: start, endMs: end, value: load)]
+            if let calories { list.append(WorkoutPart(field: .calories, startMs: start, endMs: end, value: calories)) }
+            for (i, set) in sets.enumerated() {
+                let at = start + Int64(i)
+                list.append(WorkoutPart(field: .set, startMs: at, endMs: end, value: Double(set.reps)))
+                if let exercise = set.exercise { list.append(WorkoutPart(field: .exercise, startMs: at, endMs: end, value: Double(exercise))) }
+                if let kg = set.kg { list.append(WorkoutPart(field: .weight, startMs: at, endMs: end, value: kg)) }
+            }
+            return list
+        }
+        func steps(_ offset: Int64, _ count: Double) -> Reading {
+            Reading(kind: .steps, startMs: monday + offset * day + 10 * hour, endMs: monday + offset * day + 10 * hour + 300_000, value: count)
+        }
+        func bench(_ kg: Double, _ reps: Int) -> WorkoutSet { WorkoutSet(reps: reps, exercise: 1, kg: kg) }
+        func squat(_ kg: Double, _ reps: Int) -> WorkoutSet { WorkoutSet(reps: reps, exercise: 11, kg: kg) }
+
+        let store = ReadingStore()
+        try store.add(
+            [steps(0, 9000), steps(1, 4000), steps(2, 12000), steps(-7, 5000)],
+            parts: parts(monday + 7 * hour, minutes: 40, kind: .strength, load: 118, calories: 300,
+                         sets: [bench(60, 10), bench(60, 10), bench(60, 10), squat(80, 5), squat(80, 5), WorkoutSet(reps: 15, exercise: 4)])
+                + parts(monday + 2 * day + 18 * hour, minutes: 30, kind: .treadmill, load: 90, calories: 250)
+                + parts(monday + 4 * day + 7 * hour, minutes: 25, kind: .strength, load: 40,
+                        sets: [bench(62.5, 8), bench(62.5, 7), WorkoutSet(reps: 12, exercise: 7, kg: 45)])
+                + parts(monday - 6 * day + 7 * hour, minutes: 30, kind: .strength, load: 50, sets: [bench(57.5, 10), squat(85, 3)]),
+            totals: [
+                DayTotal(kind: .calories, dayMs: monday, atMs: monday + day, value: 2200),
+                DayTotal(kind: .calories, dayMs: monday + day, atMs: monday + 2 * day, value: 2000),
+                DayTotal(kind: .load, dayMs: monday, atMs: monday + day, value: 60),
+            ])
+        func night(_ offset: Int64, _ score: Int?, _ resting: Double?, _ asleep: Double?) -> Recovery {
+            Recovery(day: date(monday + offset * day), score: score, resting: resting, usual: nil, hoursAsleep: asleep, nightsBefore: 0)
+        }
+        let nights = [night(-7, 60, 53, 7.25), night(0, 80, 52, 7.5), night(1, 20, 58, 6), night(2, 50, 55, nil)]
+        // The Wednesday after the week
+        let now = date(monday + 9 * day + 12 * hour)
+        let all = store.workouts()
+        let week = WeekReport(start: date(monday), store: store, workouts: all, recoveries: nights, now: now, calendar: calendar)
+        let before = WeekReport(start: date(monday - 7 * day), store: store, workouts: all, recoveries: nights, now: now, calendar: calendar)
+
+        check(WeekReport.firstDay(of: now, calendar: calendar) == date(monday + 7 * day), "a week starts where the calendar says")
+        check(week.isOver && week.wholeDay && week.days.count == 7 && week.finished.count == 7 && week.end == date(monday + 7 * day), "a week that is over has seven finished days")
+        check(week.workouts.count == 3 && week.workoutSeconds == 5700 && week.workoutCalories == 550 && before.workouts.count == 1,
+              "the week's workouts are the ones that started in it")
+        check(week.days[0].effort == DayEffort(day: date(monday), workouts: 118, other: 60) && week.days[1].effort.score == 0
+              && abs((week.averageEffort ?? 0) - (Effort.score(load: 178) + Effort.score(load: 90) + Effort.score(load: 40)) / 3) < 1e-9,
+              "the effort is the day's, averaged over the days that had any")
+        check(week.target == (1, 3), "a day to take easy that was taken easy is inside what the recovery suggested")
+        check(week.averageRecovery == 50 && week.averageResting == 55 && week.averageSleep == 6.75, "recovery, resting heart rate and sleep are averaged over the nights there are")
+        check(abs((week.averageSteps ?? 0) - 25_000.0 / 3) < 1e-9 && week.daysReaching(steps: 8000) == 2 && week.averageCalories == 2100,
+              "steps and calories are averaged over the days the watch counted any")
+        check(week.muscles == [WeekReport.Muscle(name: "Chest", sets: 6, volume: 2737.5), WeekReport.Muscle(name: "Legs", sets: 2, volume: 800),
+                               WeekReport.Muscle(name: "Back", sets: 1, volume: 540)]
+              && week.untrained == ["Shoulders", "Arms", "Core"] && week.sets == 9 && week.volume == 4077.5,
+              "sets and kilograms go to their group of muscles, the one with the most first")
+        check(week.bests == [WeekReport.Best(exercise: 1, set: bench(62.5, 8))], "a best set counts when it beats every set before the week")
+        check(week.words(before: before, stepsGoal: 8000, sleepGoal: 8) == [
+            "3 workouts, 1 hr 35 min in all, 2 more than the week before.",
+            "Your effort was inside what your recovery suggested on 1 of 3 days.",
+            "Sleep averaged 6 hr 45 min a night, 30 min less than the week before. Your goal is 8 hr.",
+            "Recovery averaged 50%, down from 60%.",
+            "Your resting heart rate averaged 55 bpm, 2 beats higher than the week before.",
+            "\(8333.formatted()) steps a day on average, with your goal reached on 2 days.",
+            "New best: Bench press 62.5 kg × 8.",
+            "No sets for shoulders, arms and core.",
+        ], "the week in words")
+
+        let pair = WeekReport.pair(back: 1, store: store, now: now, calendar: calendar)
+        check(pair.week.start == date(monday) && pair.before.start == date(monday - 7 * day) && pair.week.workouts.count == 3
+              && pair.week.muscles == week.muscles, "the last week and the one before it are found from today")
+        let running = WeekReport.pair(back: 0, store: store, now: now, calendar: calendar).week
+        check(running.start == date(monday + 7 * day) && !running.isOver && running.days.count == 3 && running.finished.count == 2
+              && running.words(before: pair.week, stepsGoal: 8000, sleepGoal: 8) == ["No workouts yet."],
+              "a week that is still running is told as far as it has come")
+        check(WeekReport.list([]) == "" && WeekReport.list(["legs"]) == "legs" && WeekReport.list(["legs", "core"]) == "legs and core"
+              && WeekReport.count(1, "set") == "1 set" && duration(5700) == "1 hr 35 min", "lists and counts read naturally")
     }
 
     /// The same bytes as in HealthLinkTest.kt.

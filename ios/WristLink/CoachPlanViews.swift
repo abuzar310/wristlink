@@ -98,7 +98,9 @@ struct CoachPlanSheet: View {
             } footer: {
                 Text(room < 1
                      ? "The watch keeps \(PlanCode.maxPlans) plans, and you have that many. Delete one first."
-                     : "This sends a summary of your readings and your plans to Anthropic, and is billed to your API account. It can take a minute or two.")
+                     : session.writing
+                     ? "Keep WristLink open until the plans are here. It can take a minute or two, and leaving may end a request that is already billed."
+                     : "This sends a summary of your readings and your plans to Anthropic, and is billed to your API account. It can take a minute or two: keep WristLink open while it writes.")
             }
 
             if let problem = session.planProblem {

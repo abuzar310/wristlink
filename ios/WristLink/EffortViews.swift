@@ -101,6 +101,57 @@ private struct EffortLegend: View {
     }
 }
 
+/// Days of effort as bars, the workouts' part below the rest of the day's. `ticks` are the days to
+/// put a date under. Without any, every day gets its weekday and the number above its bar, which is
+/// for a week.
+struct EffortBars: View {
+    let days: [DayEffort]
+    let domain: ClosedRange<Date>
+    var ticks: [Date] = []
+    var legend = true
+
+    var body: some View {
+        let numbered = ticks.isEmpty
+        Chart(days) { day in
+            let two = day.score > day.workoutPart + 0.15
+            if day.workoutPart > 0 {
+                BarMark(x: .value("Day", day.day, unit: .day), yStart: .value("From", 0.0), yEnd: .value("To", day.workoutPart), width: .ratio(0.65))
+                    .foregroundStyle(by: .value("Part", EffortPart.workouts))
+                    .cornerRadius(2)
+                    .annotation(position: .top, spacing: 3) {
+                        if numbered && !two { number(day.score) }
+                    }
+            }
+            if two {
+                // A little air between the two, where there are two
+                BarMark(x: .value("Day", day.day, unit: .day),
+                        yStart: .value("From", day.workoutPart > 0 ? day.workoutPart + 0.12 : 0.0), yEnd: .value("To", day.score), width: .ratio(0.65))
+                    .foregroundStyle(by: .value("Part", EffortPart.rest))
+                    .cornerRadius(2)
+                    .annotation(position: .top, spacing: 3) {
+                        if numbered { number(day.score) }
+                    }
+            }
+        }
+        .chartForegroundStyleScale(EffortPart.scale)
+        .chartLegend(legend ? .visible : .hidden)
+        .chartXScale(domain: domain)
+        .chartYScale(domain: 0...Effort.max)
+        .chartYAxis { AxisMarks(values: [0, 7, 14, 21]) }
+        .chartXAxis {
+            if numbered {
+                AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) }
+            } else {
+                AxisMarks(values: ticks) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+            }
+        }
+    }
+
+    private func number(_ score: Double) -> some View {
+        Text(score, format: .number.precision(.fractionLength(1))).font(.caption2).foregroundStyle(.secondary)
+    }
+}
+
 /// The effort of the last thirty days, and what it is made of.
 struct EffortView: View {
     private var link = WatchLink.shared
@@ -134,28 +185,7 @@ struct EffortView: View {
                         }
                         Text("Finished days with any, of the last 30").font(.footnote).foregroundStyle(.secondary)
                     }
-                    Chart(days) { day in
-                        if day.workoutPart > 0 {
-                            BarMark(x: .value("Day", day.day, unit: .day), yStart: .value("From", 0.0), yEnd: .value("To", day.workoutPart), width: .ratio(0.65))
-                                .foregroundStyle(by: .value("Part", EffortPart.workouts))
-                                .cornerRadius(2)
-                        }
-                        if day.score > day.workoutPart + 0.15 {
-                            // A little air between the two, where there are two
-                            BarMark(x: .value("Day", day.day, unit: .day),
-                                    yStart: .value("From", day.workoutPart > 0 ? day.workoutPart + 0.12 : 0.0), yEnd: .value("To", day.score), width: .ratio(0.65))
-                                .foregroundStyle(by: .value("Part", EffortPart.rest))
-                                .cornerRadius(2)
-                        }
-                    }
-                    .chartForegroundStyleScale(EffortPart.scale)
-                    .chartLegend(wholeDay ? .visible : .hidden)
-                    .chartXScale(domain: from...end)
-                    .chartYScale(domain: 0...Effort.max)
-                    .chartYAxis { AxisMarks(values: [0, 7, 14, 21]) }
-                    .chartXAxis {
-                        AxisMarks(values: monthTicks(until: today)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
-                    }
+                    EffortBars(days: days, domain: from...end, ticks: monthTicks(until: today), legend: wholeDay)
                     .frame(height: 240)
                     .overlay {
                         if days.allSatisfy({ $0.load == 0 }) { Text("No effort yet").foregroundStyle(.secondary) }

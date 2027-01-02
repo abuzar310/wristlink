@@ -49,6 +49,9 @@ open_with 12-workout-sample 8 -demo 1 -screen workout
 open_with 14-strength-sample 8 -demo 1 -screen strength
 open_with 15-calories-sample 8 -demo 1 -screen calories
 open_with 24-effort-sample 8 -demo 1 -screen effort
+# The week report: the week that is running, then the one that ended last
+open_with 27-week-sample 8 -demo 1 -screen week -week 0
+open_with 28-last-week-sample 8 -demo 1 -screen week -week 1
 # The coach without a key, then with a made-up answer: the simulator has no key, and nothing is sent
 open_with 16-coach-sample 8 -demo 1 -screen coach
 open_with 17-coach-answer-sample 8 -demo 1 -screen coach-answer

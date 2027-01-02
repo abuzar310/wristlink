@@ -105,6 +105,15 @@ struct LiftView: View {
                     }
                     LabeledContent("Done", value: lift.sessions.count == 1 ? "Once" : "\(lift.sessions.count) times")
                 }
+                // What a plan asks for is what to reach before the weight goes up
+                let goal = PlanStore.shared.plans.flatMap(\.items).first { $0.exercise == exercise }?.reps
+                if let next = Progression.next(exercise: exercise, last: lift.last.sets, goalReps: goal) {
+                    Section {
+                        LabeledContent("To try next time", value: next.text)
+                    } footer: {
+                        Text(Progression.reason(next, last: lift.last.sets))
+                    }
+                }
                 if lift.sessions.count > 1 {
                     Section(weighted ? "Heaviest set each time" : "Most reps each time") {
                         Chart(lift.sessions) { session in
