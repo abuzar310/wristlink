@@ -135,7 +135,11 @@ class HeartRateBroadcast(private val context: Context) {
         val gatt = server
         server = null
         measurement = null
-        for (device in readers) runCatching { gatt?.cancelConnection(device) }
+        for (device in readers) {
+            // A paired device may be among the readers: the iPhone, which reads such a service by itself.
+            // It reads over the link that carries everything else, and that link has to stay.
+            if (device.bondState != BluetoothDevice.BOND_BONDED) runCatching { gatt?.cancelConnection(device) }
+        }
         readers.clear()
         // Takes the service away again
         runCatching { gatt?.close() }

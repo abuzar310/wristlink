@@ -56,9 +56,7 @@ struct WorkoutsView: View {
             let workouts = ReadingStore.shared.workouts()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if let live = link.live {
-                        NavigationLink(value: LivePage.workout) { LiveCard(workout: live, said: link.liveAt) }
-                    }
+                    LiveSlot()
                     if workouts.isEmpty {
                         Card {
                             ContentUnavailableView {
@@ -118,6 +116,18 @@ struct WorkoutsView: View {
         let plan = Plan()
         PlanStore.shared.save(plan)
         path.append(PlanPage.plan(plan.id))
+    }
+}
+
+/// The card of the workout that runs on the watch, if one does. It reads that by itself: the watch says
+/// something about once a second then, which redraws this card and not the whole tab with all it looks up.
+private struct LiveSlot: View {
+    private var link = WatchLink.shared
+
+    var body: some View {
+        if let live = link.live {
+            NavigationLink(value: LivePage.workout) { LiveCard(workout: live, said: link.liveAt) }
+        }
     }
 }
 

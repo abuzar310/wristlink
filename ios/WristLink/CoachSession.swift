@@ -43,8 +43,12 @@ private final class Hold {
 
     init(_ name: String) {
         task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            // The time is up: say so, or iOS ends the app instead of putting it to sleep
-            Task { @MainActor [weak self] in self?.end() }
+            // The time is up. iOS calls this on the main thread and wants the task ended before it
+            // returns, or it ends the app instead of putting it to sleep.
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.end()
+            }
         }
     }
 
