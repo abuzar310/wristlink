@@ -142,8 +142,8 @@ class HealthListenerService : PassiveListenerService() {
         synchronized(EFFORT_LOCK) {
             val before = store.dayLoad
             // The minute still open from the batch before may be the first to be counted
-            val busy = store.busy(minOf(heartRates.minOf { it.atMs }, before.minute * DayLoad.MINUTE_MS) - DayLoad.MINUTE_MS)
-            val after = before.add(heartRates, Effort.maxHeartRate(store.age), zone, busy)
+            val since = minOf(heartRates.minOf { it.atMs }, before.minute * DayLoad.MINUTE_MS) - DayLoad.MINUTE_MS
+            val after = before.add(heartRates, Effort.maxHeartRate(store.age), zone) { store.busy(since) }
             if (after == before) return
             store.dayLoad = after
 

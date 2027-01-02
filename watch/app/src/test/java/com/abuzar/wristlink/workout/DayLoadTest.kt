@@ -19,7 +19,7 @@ class DayLoadTest {
     private fun reading(minutes: Int, seconds: Int, rate: Int) = DayLoad.Reading(at(minutes, seconds), rate.toDouble())
 
     private fun DayLoad.with(vararg readings: DayLoad.Reading, busy: List<LongRange> = emptyList()) =
-        add(readings.toList(), limit, zone, busy)
+        add(readings.toList(), limit, zone) { busy }
 
     @Test
     fun aMinuteCountsAsItsZoneOnceALaterOneHasBegun() {
@@ -94,6 +94,19 @@ class DayLoadTest {
         assertEquals(DayLoad(), DayLoad.decode("not;a;load"))
         assertEquals(mapOf(day to 2.0, day + 1 to 61.0), DayLoad.decodeLoads(DayLoad.encodeLoads(mapOf(day + 1 to 61.0, day to 2.0))))
         assertEquals(emptyMap<Long, Double>(), DayLoad.decodeLoads(""))
+    }
+
+    @Test
+    fun theWorkoutsAreLookedUpOnlyWhenAMinuteCounts() {
+        var asked = 0
+        val busy = { asked++; emptyList<LongRange>() }
+        // Resting all through: nothing to count, so nothing to look up
+        var load = DayLoad().add(listOf(reading(0, 0, 70), reading(1, 0, 72), reading(2, 0, 69)), limit, zone, busy)
+        assertEquals(0, asked)
+        // Two raised minutes in one batch: looked up once
+        load = load.add(listOf(reading(3, 0, 130), reading(4, 0, 130), reading(5, 0, 70)), limit, zone, busy)
+        assertEquals(1, asked)
+        assertEquals(4.0, load.of(day), 0.0)
     }
 
     @Test

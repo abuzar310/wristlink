@@ -155,7 +155,8 @@ object Capabilities {
     }
 
     private fun names(types: Set<DataType<*, *>>): String =
-        if (types.isEmpty()) "Nothing" else types.map { it.name }.sorted().joinToString()
+        // A reading and its total for a workout go by one name
+        if (types.isEmpty()) "Nothing" else types.map { it.name }.distinct().sorted().joinToString()
 
     private fun yesNo(yes: Boolean) = if (yes) "yes" else "no"
 }

@@ -30,26 +30,28 @@ data class DayLoad(
     /**
      * Takes heart rates in. A minute is counted when a reading of a later one comes, so the newest
      * minute is always still open. [limit] is the highest heart rate for the user's age, and [busy]
-     * the stretches that workouts cover.
+     * gives the stretches that workouts cover: it is asked once at most, and only when a minute with
+     * a raised heart rate is to be counted, since most batches count none.
      */
-    fun add(readings: List<Reading>, limit: Int, zone: ZoneId, busy: List<LongRange>): DayLoad {
+    fun add(readings: List<Reading>, limit: Int, zone: ZoneId, busy: () -> List<LongRange>): DayLoad {
+        val covered by lazy(busy)
         var s = this
         for (r in readings.sortedBy { it.atMs }) {
             if (r.rate <= 0 || !r.rate.isFinite()) continue
             val minute = r.atMs / MINUTE_MS
             if (minute <= s.closed || minute < s.minute) continue
-            if (minute != s.minute) s = s.close(limit, zone, busy).copy(minute = minute)
+            if (minute != s.minute) s = s.close(limit, zone) { covered }.copy(minute = minute)
             s = s.copy(sum = s.sum + r.rate, count = s.count + 1)
         }
         return s
     }
 
-    private fun close(limit: Int, zone: ZoneId, busy: List<LongRange>): DayLoad {
+    private fun close(limit: Int, zone: ZoneId, busy: () -> List<LongRange>): DayLoad {
         if (count == 0) return this
         val start = minute * MINUTE_MS
         val done = copy(closed = minute, sum = 0.0, count = 0)
         val level = Effort.zone((sum / count).roundToInt(), limit)
-        if (level == 0 || busy.any { it.first < start + MINUTE_MS && it.last >= start }) return done
+        if (level == 0 || busy().any { it.first < start + MINUTE_MS && it.last >= start }) return done
         val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toEpochDay()
         val grown = loads + (day to of(day) + Effort.load(level, MINUTE_MS))
         return done.copy(loads = grown.filterKeys { it > day - KEEP_DAYS })
