@@ -414,6 +414,10 @@ class WorkoutService : Service() {
     }
 
     private fun stop(problem: String?) {
+        // The workout is over, and the pace its heart rate came at went with it: there is nothing to set back
+        listening?.cancel()
+        listening = null
+        oftener = false
         broadcast?.let {
             runCatching { it.stop() }
             setLive(MACHINES, false)
