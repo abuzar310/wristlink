@@ -84,8 +84,9 @@ to the paired iPhone only, over a link that needs the pairing.
 
 One thing is open to others, and is off until it is turned on under Workout, Heart rate to machines: during a workout
 the watch then offers the heart rate over the standard Bluetooth Heart Rate service, as a chest strap does. That
-service has no pairing, so any device in range can read the heart rate for as long as such a workout runs. It has not
-been tried with a real machine yet.
+service has no pairing, so any device in range can read the heart rate for as long as such a workout runs. The paired
+iPhone can be one of them: iOS takes a paired device with this service for a heart rate monitor, as it does a chest
+strap, and may then save what it reads in Apple Health. It has not been tried with a real machine yet.
 
 ## Licence
 
